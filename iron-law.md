@@ -1,128 +1,96 @@
-# iron-law.md — magmid / magdev 共通铁律
+# iron-law.md — magmid / magdev 共通鉄律
 
-> 适用范围:magmid(服务端 monorepo)与 magdev(客户端 monorepo)全体 workspace。
-> 铁律为最高约束,任何代码、评审、生成物不得违反;例外仅限律文内明示的豁免。
-> 细则与定型模式见 code-style.md;目录结构与依赖清单见 magmid-tree-dependency.md / magdev-tree-dependency.md。
+> 適用範囲: magmid(サーバ側 monorepo)と magdev(クライアント側 monorepo)の全 workspace。
+> 鉄律は最高位の制約であり、いかなるコード・レビュー・生成物もこれに違反してはならない。例外は律文内に明示された豁免に限る。
+> 細則と定型パターンは code-style.md、ディレクトリ構造と依存一覧は magmid-tree-dependency.md / magdev-tree-dependency.md を参照。
 
 ---
 
-## L1 函数式与注册律
+## L1 関数式と登録の律
 
-- 全仓函数式风格。IoC 注册一律 `asFunction`;`asValue` / `asClass` 全面不用
-  (常量、实例、第三方对象一律包成具名工厂)。
-- 工厂必须是具名函数;resolver 名 = 工厂函数名。
-- 注册必须使用对象字面量键(生产构建会 mangle 函数名,运行时 `fn.name` 不可依赖):
+- 全リポジトリ関数式スタイル。クラスを使わない帰結として、IoC 登録の `asClass` は全面禁止。
+- 生産コードの IoC 登録は `asFunction` 一本。定数・インスタンス・サードパーティオブジェクトも具名ファクトリに包んで登録する。
+  - 根拠①: awilix の `asValue` は lifetime / disposer 非対応の素通し resolver であり、disposer が要る資源(接続等)は元々 `asFunction` でしか登録できない。
+  - 根拠②: `asValue` で書ける登録は全て「値を返す具名ファクトリ + singleton 既定(regStrict)」で等価に表現できる(既製関数を注入したい場合もファクトリがその関数を返せばよい)。
+  - 根拠③: regStrict の「リテラルキー = fn.name」断言は値には適用できず、`asValue` を許すと命名律(キーの全リポジトリ grep 可達)の網から漏れる。
+- 豁免(テスト限定): テストコードにおけるコンテナ登録の上書き(スタブ差し替え)に限り `asValue` を許可する(F1 と同系のテスト豁免。合成ルート統合テストでの利用を想定)。
+- ファクトリは具名関数でなければならない。resolver 名 = ファクトリ関数名。
+- 登録はオブジェクトリテラルのキーで行う(生産ビルドは関数名を mangle するため、実行時の `fn.name` に依存してはならない):
 
   ```js
   c.register({ d0B0Emit: asFunction(d0B0Emit).singleton() });
   ```
 
-  dev 构建以 `regStrict` 包装断言「字面量键 === fn.name」(dev 无压缩,断言有效;
-  prod 为空操作);minifier 的 `keep_fnames` 可作双保险,但不得作为正确性前提。
-- 匿名函数、箭头函数不得注册(键即注入名,必须全仓 grep 可达)。
+  dev ビルドでは `regStrict` で「リテラルキー === fn.name」を断言する(dev は無圧縮なので断言が有効。prod では空操作)。minifier の `keep_fnames` は二重保険にしてよいが、正しさの前提にしてはならない。
+- 匿名関数・アロー関数の登録は禁止(キーが注入名であり、全リポジトリ grep 可達でなければならない)。
 
-## L2 注入模式与生命周期律
+## L2 注入モードとライフサイクルの律
 
-- 注入模式全端固定 PROXY;CLASSIC 禁用
-  (压缩即坏;Hermes 的 `Function.prototype.toString()` 返回 `[bytecode]`,均已实证)。
-- awilix 默认 lifetime = TRANSIENT。有状态工厂(连接、peers、store、holder 等)
-  必须显式 `.singleton()`。
-- 有生命周期的资源(pgsql / redis / socket 等)注册时必须携 `.disposer()`;
-  fastify 侧经 `@fastify/awilix` 的 `disposeOnClose: true` 自动释放。
-  fastify onClose 为 LIFO:容器最后 dispose → socket 先断、连接后释,顺序天然正确。
+- 注入モードは全端 PROXY に固定。CLASSIC は禁止(圧縮で即壊れる。Hermes の `Function.prototype.toString()` は `[bytecode]` を返す — いずれも実証済み)。
+- awilix の既定 lifetime は TRANSIENT。状態を持つファクトリ(接続・peers・store・holder 等)は明示的に `.singleton()` を付ける。
+- ライフサイクルを持つ資源(pgsql / redis / socket 等)は登録時に必ず `.disposer()` を携行する。fastify 側は `@fastify/awilix` の `disposeOnClose: true` で自動解放。fastify の onClose は LIFO であり、コンテナが最後に dispose → socket が先に切れ接続が後に解放される — 順序は自ずと正しい。
 
-## L3 驻地律(业务与通信)
+## L3 駐地律(業務と通信)
 
-- svc = 业务逻辑唯一驻地。
-- main↔renderer 的 IPC 函数(`invoke` / `on` / `send` 等)唯二驻地:
-  `main/ipc/` 与 `renderer/windowN/bridge/`。
-  preload 是这套 API 的定义处(ipcRenderer 唯一栖身地),不是第三个使用处。
-- 对服务器的通信驻地是 gateway;IPC 通道与服务器通道互不相干,不得混居。
-- `window.elecapi` 只允许出现在 `bridge/*.electron.js` 与 preload(ESLint 强制)。
-- store 写入必经 svc;React 组件对 store 仅只读订阅(hook 订阅 = 视图绑定,属 L5 豁免③)。
-- 层间依赖永远单向;任何两层不得互相 import。
-  逆向数据流一律 =「执行注入进来的函数」。
+- svc = 業務ロジックの唯一の駐地。
+- main↔renderer の IPC 関数(`invoke` / `on` / `send` 等)の駐地は次の2箇所のみ: `main/ipc/` と `renderer/windowN/bridge/`。preload はこの API 群の定義処(ipcRenderer の唯一の駐地)であり、第三の使用処ではない。
+- サーバへの通信の駐地は gateway。IPC チャネルとサーバチャネルは無関係であり、混在禁止。
+- `window.nodeapi` の出現は `bridge/*.electron.js` と preload にのみ許す(ESLint 強制)。
+- store への書込は必ず svc を経由する。React コンポーネントは store に対して読取専用の購読のみ(hook 購読 = ビュー束縛であり、L5 豁免③に属す)。
+- 状態永続化の処理駐地: renderer・expo 系は `store/`(zustand persist + 注入された persister)、elec main は `storage/`(electron-store)。
+- 層間依存は永遠に単方向。いかなる二層も相互 import してはならない。逆向きのデータフローは一律「注入された関数の実行」で表現する。
+- 単向性・無環性の判定粒度は capability(resolver)である。層粒度で逆行・横行に見える矢(svc→notifyRenderer / toMain、store→persister、mcps→sender、gateway / bridge→handlers 表)は全て「注入された葉の実行」であり、層依存ではない。環は `AwilixResolutionError` として顕在化する(レッドライン信号参照)。
 
-## L4 依赖方向与容器中介律
+## L4 依存方向とコンテナ中介の律
 
-- 跨层引用一律经容器;直 import 仅剩横断件
-  (constants / helpers / types / error / logger)与同层内部。
-- ioc/ 是唯一允许跨层 import 的位置(组合根特权);
-  ESLint `no-restricted-imports` 按 files 范围机械强制。
-- 注册权唯 ioc:工厂定义于职责驻地
-  (notifyRenderer 定义于 ipc、elecapi 包装与 persister 定义于 bridge、
-  _sender 定义于 app/socket),由 ioc import 并注册;入口层不注册自身。
-- 包世界收窄(npm 包不是层,不受本律辖;第三方与 shared/func-* 同待遇):
-  - 纯能力包(纯函数、常量、design tokens):横断件待遇,任何层直 import;
-  - 有状态 / 需注入 / 有生命周期的包能力:由 ioc 以具名工厂包装注册,
-    消费方经 cradle 取(postgres.js、node-redis 即此类);
-    包装工厂直 import 其驱动(adapter imports its driver)。
-  - shared 包内部禁建容器、禁触 cradle;只导出纯函数与纯工厂,
-    依赖一律消费侧注入(环境无关的前提)。
+- 層をまたぐ参照は一律コンテナ経由。直 import が残るのは横断件(constants / helpers / types / error / logger)と同層内部のみ。
+- ioc/ は層間 import が許される唯一の場所(合成ルート特権)。ESLint `no-restricted-imports` の files 範囲指定で機械的に強制する。
+- import の向きは常に一方向: 入口ファイル(server.js / register.js・main/index.js・renderer/windowN/index.jsx・expo app/_layout.jsx)→ ioc/ → 各層。各層から ioc/ への import は禁止(Service Locator 化)。ioc/ を import してよいのは入口ファイルと scripts/(コンテナを立てないファクトリ直用の特認)のみ。
+- 登録権は ioc に唯一。ファクトリは職責の駐地で定義し(notifyRenderer は ipc、nodeapi ラッパと persister は bridge、_sender は app/socket)、ioc が import して登録する。入口層は自身を登録しない。
+- パッケージ世界の切り分け(npm パッケージは層ではなく本律の管轄外。サードパーティと shared/func-* は同待遇):
+  - 純能力パッケージ(純関数・定数・design tokens): 横断件待遇。どの層からも直 import 可。
+  - 状態を持つ / 注入が要る / ライフサイクルを持つパッケージ能力: ioc が具名ファクトリに包んで登録し、消費側は cradle から取る(postgres.js、node-redis がこの類)。ラッパファクトリは自分のドライバを直 import する(adapter imports its driver)。
+  - shared パッケージ内部ではコンテナ構築・cradle 接触を禁止。純関数と純ファクトリのみを export し、依存は一律消費側で注入する(環境非依存の前提)。
 
-## L5 容器最大化与豁免律
+## L5 コンテナ最大化と豁免の律
 
-- 尽量使用 awilix:凡可容器化处一律容器化,以统一风格、降低耦合。
-- 豁免仅限三类(且不得违反依赖单向性):
-  1. 文件约定加载物:autoload 路由、Expo Router / TanStack 页面、preload、
-     各类 config、mcps tool 素模块;
-  2. 无依赖纯函数 / 常量(helpers、constants、types、error 定义):
-     包装零解耦收益、纯增噪音,继续直 import;
-  3. React 组件树内部:组件经每领域一个 Context Provider 取容器;
-     组件属入口层,cradle 消费合法。
-- 守则(违反即反模式):
-  - 工厂只准参数注入;
-  - 整只 cradle 仅入口层(app / mcps / ipc / bridge)可持有,
-    禁止渗入深层成全局 Service Locator。
-- 容器只注册「会被他者经容器消费」之物。
+- awilix を最大限使う: コンテナ化できる箇所は一律コンテナ化し、スタイル統一と疎結合化を図る。
+- 豁免は三類のみ(かつ依存単向性に違反しないこと):
+  1. ファイル規約でロードされる物: autoload ルート、Expo Router / TanStack のページ、preload、各種 config、mcps tool 素モジュール;
+  2. 無依存の純関数 / 定数(helpers、constants、types、error 定義): ラップは疎結合化の利得ゼロでノイズが増えるだけであり、直 import を継続;
+  3. React コンポーネントツリー内部: コンポーネントはランタイムごとに1つの Context Provider からコンテナを取る。コンポーネントは入口層に属し、cradle 消費は合法。
+- 遵守事項(違反はアンチパターン):
+  - ファクトリは引数注入のみ;
+  - cradle 全体を持てるのは入口層(app / mcps / ipc / bridge)のみ。深層へ浸透させてグローバル Service Locator 化することを禁ずる。
+- コンテナには「他者にコンテナ経由で消費される物」だけを登録する。
 
-## L6 领域律
+## L6 ランタイム律
 
-- 每个 JS 领域一个容器,容器间互不相识:
-  fastify 进程 / elec main / 每 window 的 renderer(桌面构成共三容器)/
-  expo 全体 / 浏览器每个标签页。
-- 装配时序:ioc 全量注册 → 协议与入口装配 → `listen()` / `render()` / Router 挂载。
-  一切 resolve 发生在装配完成之后(PROXY 惰性保证)。
+- コンテナは JS ランタイム(プロセス / realm)ごとに1個であり、コンテナ同士は互いを認識しない: fastify はマイクロサービスプロセスごと(1サービス = 1コンテナ。@fastify/awilix のリクエストスコープ子スコープは使わない — singleton 既定の帰結)/ elec main で1 / elec renderer は窓ごと(デスクトップ構成は main + window0 + window1 の計3コンテナ)/ expo は全体で1(単一 Hermes ランタイム)/ ブラウザはタブごとに1。
+- 本律の「ランタイム」は code-style §2 の階層語彙 domain(域)とは無関係(旧稿の「領域」表記は廃止)。
+- 装配順序: ioc 全量登録 → プロトコルと入口の装配 → `listen()` / `render()` / Router マウント。一切の resolve は装配完了後に発生する(PROXY の遅延が保証)。
 
 ## L7 SOLID 融合律
 
-- **S 单一职责**:哑层保持纯(redis 只 get/set/del;pgsql 只 SQL;
-  gateway 纯传输 + 查表分发;ipc / bridge 只通信函数);
-  capability 一文件一能力;一个模块只有一个变更理由。
-- **O 开闭**:扩展 = 新文件 / 新表项(调度表、autoload、mcps 自动扫描),
-  不改既有逻辑;组合根(ioc)是全仓唯一「为扩展而修改」的合法地点(配置非逻辑);
-  mcps 的 servers / tools 走文件系统约定自动扫描、ioc 走显式注册,
-  此不对称为既裁(注册需逐项裁量 lifetime / disposer,显式即文档)。
-- **L 里氏替换**:平台变体(bridge.electron/.web、.native/.ios/.android/.web、
-  persister、sender 双端)必须同名导出、同签名、同语义;
-  契约由 types/ 共享 typedef 固定;
-  同一套契约测试对全部变体参数化执行。
-  生产代码禁止显式 import 带平台后缀的文件;
-  `*.test.js` 与 end2end/ 豁免(契约测试的存在意义即并排验证变体)。
-- **I 接口隔离**:注册粒度 = 能力级具名工厂,禁止上帝对象注册;
-  工厂只解构所需键(JSDoc `Pick<Cradle,…>` 明示最小依赖面);
-  svc 注入 sender 叶子而非 gateway 整体。
-  入口层持整 cradle 为有界妥协,界 =「入口薄、零业务」。
-- **D 依赖倒置**:高层与低层共同依赖抽象——注入键的契约由 types/ 的 typedef 固定,
-  实现方与消费方同引一份;由 L4 全量落地。
+> 本律は SOLID の関数式読み替えであり、クラス OOP の教義ではない(SOLID を極限まで適用すると FP に到達する — Seemann「SOLID: the next step is Functional」2014, https://blog.ploeh.dk/2014/03/10/solid-the-next-step-is-functional/)。各原則の FP 対応: S = 純関数と単一責務ファイル、O = 合成と表駆動の拡張、L = バリアントの契約同一、I = 最小依存面の分割代入、D = typedef 契約への共依存。
 
-## L8 入口特则律
+- **S 単一責務**: ダム層(dumb layer)は純に保つ(redis は get / set / del のみ、pgsql は SQL のみ、gateway は純伝送 + 表引き振り分け、ipc / bridge は通信関数のみ)。capability は一ファイル一能力。一つのモジュールの変更理由は一つ。真実源の単一化(SSOT): 各状態の正本は一箇所のみ — 永続データ = pgsql、UI 状態 = store、接続状態 = conn 保持件、deviceId = storage / persister。
+- **O 開閉**: 拡張 = 新ファイル / 新表エントリ(ディスパッチ表、autoload、mcps 自動スキャン)であり、既存ロジックは改変しない。合成ルート(ioc)は「拡張のために修正する」ことが許される全リポジトリ唯一の場所(設定であってロジックではない)。mcps の servers / tools はファイルシステム規約の自動スキャン、ioc は明示登録 — この非対称は既裁(登録は lifetime / disposer を個別に裁量する必要があり、明示がそのまま文書になる)。
+- **L 里氏替換(バリアント契約律)**: プラットフォームバリアント(bridge.electron/.web、.native/.ios/.android/.web、persister、sender 両端)は同名 export・同シグネチャ・同意味論でなければならない。契約は types/ の共有 typedef で固定し、同一の契約テストを全バリアントにパラメータ化実行して並列検証する(契約テストの存在意義がこの並列検証である)。生産コードでのプラットフォームサフィックスファイルの明示 import は禁止。`*.test.js` と end2end/ は豁免(F1)。この形は RN の platform-specific extensions / webpack resolve が前提とする標準形であり、独自発明ではない。
+- **I 接口分離**: 登録粒度 = 能力級の具名ファクトリ。神オブジェクト登録を禁ずる。ファクトリは必要なキーだけを分割代入で受け取る(JSDoc `Pick<Cradle,…>` で最小依存面を明示)。svc には gateway 全体ではなく sender の葉を注入する。入口層が cradle 全体を持つのは有界の妥協であり、界 = 「入口は薄く、業務ゼロ」。
+- **D 依存倒置**: 高層と低層は共に抽象へ依存する — 注入キーの契約は types/ の typedef で固定し、実装側と消費側が同じ一枚を参照する。L4 により全量実現。
 
-- 入口层 thin、零业务,只做分发。
-- mcps 特则:mcps 仅由 LLM 经 MCP 协议触发;零跨层 import
-  (纯 cradle 消费者,连顺向 import svc 也禁);
-  app/socket 永不调用 mcps;
-  对本微服务的控制自治(绝不跨微服务)。
-- 服务端放弃 MCP 主动通知:一切由 LLM 拉取,在线状态经 cradle 读 peers(既裁限制)。
+## L8 入口特則律
 
-## 红线信号
+- 入口層は thin・業務ゼロ・振り分けのみ。
+- mcps 特則: mcps は LLM が MCP プロトコル経由でのみ起動する。層 import ゼロ(純 cradle 消費者であり、順方向の svc import すら禁止)。app/socket は mcps を永遠に呼ばない。制御は自マイクロサービスに自治(絶対に他マイクロサービスへ跨がない)。
+- サーバ側は MCP の能動通知を放棄: 一切を LLM のプルで行い、オンライン状態は cradle 経由で peers を読む(既裁の制限)。
 
-- `AwilixResolutionError`(构造期环)= 设计红线。解法阶梯,取最轻者:
-  1. 可纯化的公共逻辑 → helpers/ 或 shared 包(纯函数天然出环);
-  2. 职责混居致环 → 按 S 原则拆分(是职责修正,非新增抽象);
-  3. 确属两厂共需的有状态能力 → 独立成 capability 工厂
-     (此时它本来就该是一个 capability)。
-- `FST_ERR_DEC_ALREADY_PRESENT` = socket registry 的 name / path 冲突,即改即修。
-- fastify 双实例 = 红线;CI 以 `npm ls fastify` 断言单实例
-  (fastify-mcp 打包缺陷的缓解;真分叉之日,fastify 具「真单例」资格,
-  是根 overrides 白名单的合法候补)。
+## レッドライン信号
+
+- `AwilixResolutionError`(構築期の環)= 設計レッドライン。解法の階梯(最も軽いものを取る):
+  1. 純化できる共通ロジック → helpers/ または shared パッケージ(純関数は自ずと環を出る);
+  2. 職責混在による環 → S 原則で分割(職責の修正であり、新抽象の追加ではない);
+  3. 真に両ファクトリが共に必要とする状態能力 → 独立の capability ファクトリ化(その時点でそれは本来一つの capability である)。
+- `FST_ERR_DEC_ALREADY_PRESENT` = socket registry の name / path 衝突。発見次第、即修正。
+- fastify の二重インスタンス = レッドライン。CI で `npm ls fastify` により単一インスタンスを断言(fastify-mcp のパッケージング欠陥の緩和。真に分岐した日には fastify は「真のシングルトン」資格を持ち、ルート overrides ホワイトリストの合法候補となる)。
