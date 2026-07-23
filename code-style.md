@@ -15,11 +15,19 @@
 
 ## 2. 命名とプレースホルダ
 
-- プレースホルダは 0 始まり: fast-app0 / domain0 / business0 / capability0。序数は「異なる」ことの例示にすぎず、別サブツリーの同番号は同一インスタンスを意味しない。
-- 階層語彙: domain(域)> business(業務)> capability(能力単位)。
-- ドット連結の全限定名(`fast-app0.domain0.business0.capability0.js`)は tree 文書内の説明表記である(異なる capability を区別するため)。実開発のファイル名は capability 名のみでよい(座標はパスが既に表現している)。gateway スパースミラー(P5)の「両リポジトリ同座標」はパス一致の意。
+- プレースホルダは 0 始まり: fast-app0 / app0-business0 / capability0。序数は「異なる」ことの例示にすぎず、別サブツリーの同番号は同一インスタンスを意味しない。
+- 階層語彙: business(業務)> capability(能力単位)。business 名の格式は `<app>-<business>`(`<app>` = 所属 fast-app の name 部 — iron-law L9)。
+- business 名からの機械的導出(一意性は L9 が保証):
+  - restful URL prefix = `/<business名>`(例 `/app0-business0`);
+  - socket namespace = `/<business名>`(例 `/app0-business0`。制御チャネルは `/mcps`);
+  - PostgreSQL schema 名 = business 名の `-` → `_` 置換(例 `app0_business0`。SQL 識別子はハイフンを含められないため);
+  - graphql 型名・ルートフィールドのプレフィックス = business 名の PascalCase / camelCase 化(例 `App0Business0…`);
+  - MCP tool 名 = `<business名>-<能力名>`(例 `app0-business0-capability0`。ファイル名も同形 `app0-business0-capability0.js`);
+  - cradle キー = 層 + business 名 camelCase + 能力名(例 `svcApp0Business0Capability0`。予約スロット mcps も同式: `svcMcpsCapability0`);
+  - handlers 表・store・conn 等の件のキーも同式の座標を持つ(例: store 件 `storeApp0Business0`。制御チャネル件は mcps 座標 — conn 保持件 `mcpsConn`(Map<app プレフィックス, 接続>)・handlers 表 `mcpsHandlers`。sender の `mcpsEmit` / `mcpsRequest` は magmid / magdev の両端で同名 — iron-law L7-L の契約同一)。
+- cradle キー = ファクトリ関数名(iron-law L1)。予約スロット mcps の sender 三点は `mcpsPeers` / `mcpsEmit` / `mcpsRequest`(`_sender/` 等の装置ディレクトリは座標に含めない)。
+- 本書のコード例は読みやすさのため簡略キー(`svcTask`・`commandHandlers` 等)を使うことがある — 実開発のキーは上の導出式に従う。
 - 非ルートプレフィックス: `-` と `_` で始まるファイル / ディレクトリはルート走査機構に無視される(autoload `ignorePattern: /(^|[/\\])[-_]/`、TanStack `routeFileIgnorePrefix: '-'`、Expo Router は `_` が公式慣例)。
-- cradle キー = ファクトリ関数名(iron-law L1)。駐地座標からの機械的導出を推奨(導出 = domain 座標(+business)+ 能力名。`_sender/` 等の装置ディレクトリは座標に含めない)。例: `app/socket/mcps/_sender/index.js` 内の `mcpsPeers` / `mcpsEmit` / `mcpsRequest`。
 - types/ 配下のファイルは常に `.doc.js` 接尾辞(例: `cradle.doc.js`)。JSDoc 専用の型モジュールである標識であり、実行時コードを含まない。
 
 ## 3. 分層総綱(四端同構)と方向の正典
@@ -33,7 +41,8 @@ expo:           app                              → svc → store / gateway
 
 - 入口層は複数可・相互に対等・thin・業務ゼロ。ダム層(dumb layer)は対等・互いを呼ばない・純に保つ。
 - gateway の二役注記: 純伝送 + 表引き振り分け(P3)。業務ゼロで「ダム層」性質は不変。
-- 層間の接続は一律コンテナ経由(iron-law L4)。上図の矢印は**要求系の消費方向(G2 の骨格)**であり、import 方向ではない(import は ioc に収斂済み)。プッシュ・永続化は固定の注入葉の上を逆向きに走る。完全な表は §3.1–3.4。
+- 層間の接続は一律コンテナ経由(iron-law L4)。上図の矢印は **G2(注入依存)の骨格** — 入口が svc を、svc がダム層を消費する方向 — であり、import 方向でも実行時の時系列でもない(import は ioc に収斂済み)。プッシュ・永続化は固定の注入葉の上を逆向きに走る。完全な表は §3.1–3.4。
+- 呼称: 上図の4行を「四端」、§3.1 の R1–R6 を「六端(六ランタイム)」、fastify / electron / expo の三系を「三端」と呼ぶ。
 
 ### 3.1 方向の三グラフ(定義と不変則)
 
@@ -47,13 +56,13 @@ expo:           app                              → svc → store / gateway
 
 1. G1 は ioc に収斂する。層→層、層→ioc の import は存在しない(iron-law L4)。
 2. G2 の単向・無環の判定粒度は capability(resolver)であり、ディレクトリ(層)粒度ではない(iron-law L3)。層粒度で逆行に見える矢は公認の「注入葉の実行」。環は `AwilixResolutionError` として顕在化する(レッドライン)。
-3. 冒頭の4行図は G3 のうち**要求系のみ**を表す。プッシュ系・永続化系は逆向きに走る(§3.4)。
+3. 冒頭の4行図は **G2 の骨格(消費方向)**である。G3 の実行時フローのうち要求系はこの向きに沿い、プッシュ系・永続化系は逆向きに走る(§3.4)。
 
 ランタイム索引(iron-law L6 対応。以下 R1–R6 で参照):
 
 | ID | ランタイム | コンテナ | 入口ファイル |
 |---|---|---|---|
-| R1 | fastify プロセス(fast-appN) | プロセスに1 | server.js → register.js |
+| R1 | fastify プロセス(fast-appN) | 1 fast-app に1 | server.js → register.js |
 | R2 | elec main | main に1 | src/main/index.js |
 | R3 | elec renderer(デスクトップ) | 窓ごとに1(デスクトップ構成 = main + window0 + window1 の計3) | renderer/windowN/index.jsx |
 | R4 | elec web CSR | ブラウザタブごとに1 | 同上(bridge は .web バリアント) |
@@ -66,18 +75,18 @@ expo:           app                              → svc → store / gateway
 
 ```text
 六ランタイム共通形:
-  入口ファイル → ioc/index.js → ioc/<domain>/<business>/index.js → 各層の具名ファクトリファイル
-  全ファイル → 横断件(constants / helpers / error / types / logger)+ 同層内部
+  入口ファイル → ioc/index.js → ioc/mcps/index.js・ioc/<business>/index.js → 各層の具名ファクトリファイル
+  全ファイル → 横断件(constants / helpers / error / types)+ 同層内部。logger は cradle 消費が原則(直構築はコンテナ外文脈のみ — iron-law L4)
   全ファクトリ ⇒t types/cradle.doc.js(契約参照。iron-law L7-D)
-  adapter ファクトリ(ioc 定義)→ 自分のドライバ(postgres.js / node-redis / electron-store / socket.io-client / zustand)
+  接続 adapter ファクトリ(ioc/index.js 定義)→ 自分のドライバ(postgres.js / node-redis)。駐地件も自分のドライバを直 import する: storage/ → electron-store、store/ → zustand、gateway 件 → socket.io-client(adapter imports its driver — iron-law L4)
   純能力 shared パッケージ(func-*)← どの層からも直 import 可
-  規約ロード(⇢): app ルート(autoload / TanStack / Expo Router)、mcps の servers・tools(readdir)、preload、config 類
+  規約ロード(⇢): app ルート(autoload / TanStack / Expo Router)、mcps の tools(readdir)、preload、config 類
 
 ランタイム固有辺:
-  R1: server.js → register.js → { ioc, @fastify/cors, plugins/*, autoload(app), mcps/index }。mcps/index.js は fastify インスタンスから diContainer を受けるのみ(層 import ゼロ、iron-law L8)。graphql resolver は yoga context 経由で cradle を受ける(import なし)。scripts/seed.js → ioc の接続ファクトリ(コンテナを立てない直用の特認)
+  R1: server.js → register.js → { ioc, @fastify/cors, plugins/*, autoload(app), graphql 端点組立(plugins/graphql.js の具名 export), mcps/index }。mcps/index.js は fastify インスタンスから diContainer を受けるのみ(層 import ゼロ、iron-law L8)。graphql resolver は yoga context 経由で cradle を受ける(import なし)。scripts/seed.js → ioc の接続ファクトリ(コンテナを立てない直用の特認)
   R2: main/index.js → ioc。preload は electron(ipcRenderer)のみ import(層 import ゼロ)
-  R3/R4: windowN/index.jsx → { ioc, app/-history.js, Provider }。bridge/*.electron.js は `window.nodeapi` に触る(import ではなく global。ESLint で bridge/*.electron.js と preload に限定)
-  R5/R6: _layout.jsx →(装配モジュール経由で)ioc
+  R3/R4: windowN/index.jsx → { ioc, app/-history.js, hooks/ のコンテナ Provider }。bridge/*.electron.js は `window.nodeapi` に触る(import ではなく global。ESLint で bridge/*.electron.js と preload に限定)
+  R5/R6: _layout.jsx → ioc/index.js(マウント前に装配関数を1回呼ぶ — L4 の入口直行)
 
 禁止辺:
   層 → 層(ioc 以外の層間 import 全部)
@@ -92,60 +101,60 @@ expo:           app                              → svc → store / gateway
 
 ```text
 R1 fastify:
-  app 各入口(restful ルート / graphql resolver / socket _namespace)⇒ svc 能力(cradle 全体の保持可、L5)
-  app/socket の domain index(コネクタ)⇒ peers 保持件(_sender 駐地・同 domain)
-  mcps tool handler(args, cradle) ⇒ svc 能力・sender 葉★(駐地 app/socket/mcps/_sender/)(P4。cradle 全体を受領)
-  svc ⇒ redis 能力・pgsql 能力・logger・(能動送信を持つ domain の)sender 葉★
+  app 各入口(restful ルート / graphql resolver / socket namespace)⇒ svc 能力(cradle 全体の保持可、L5)
+  app/mcps/socket/index.js(制御受理)⇒ peers 保持件(mcpsPeers。_sender 駐地・同スロット)
+  mcps tool handler(args, cradle) ⇒ svc 能力・sender 葉★(駐地 app/mcps/socket/_sender/)(P4。cradle 全体を受領)
+  svc ⇒ redis 能力・pgsql 能力・logger・(能動送信を持つ business の)sender 葉★
   redis 能力 ⇒ redis 接続 / pgsql 能力 ⇒ pgsql 接続(ioc 定義の adapter)
   sender 葉 ⇒ peers 保持件 / plugins/socket.js(装配時)⇒ corsConfig
-  禁止: svc ⇒ app / redis ⇔ pgsql(ダム層は対等)/ 誰も ⇒ mcps(app/socket は mcps を永遠に呼ばない、L8)/ app ⇒ redis・pgsql 直消費(必ず svc 経由)
+  禁止: svc ⇒ app / redis ⇔ pgsql(ダム層は対等)/ 誰も ⇒ mcps 層(app の socket 入口は mcps 層を永遠に呼ばない、L8)/ app ⇒ redis・pgsql 直消費(必ず svc 経由)
 
 R2 elec main:
   ipc(handle / on・menu)⇒ svc(cradle 全体の保持可)
   ipc 駐地の notifyRenderer・requestRenderer ⇒ windowManager(windows 駐地)
   svc ⇒ storage 能力・gateway sender 葉・notifyRenderer / requestRenderer★(svc は ipc を識らない、P2)
-  gateway mcps index(接続所有者)⇒ handlers 表★(svc 駐地)・conn 保持件(自層)(P3 / P5)
+  gateway の mcps 件(制御接続の保持者)⇒ handlers 表★(svc 駐地)・conn 保持件(自層)(P3 / P5)
   gateway sender 葉 ⇒ conn 保持件 / storage 能力 ⇒ electron-store / 入口 main/index.js ⇒ windowManager(装配後)
   禁止: storage ⇔ gateway(ダム層は対等)/ renderer コンテナとの相互認識(L6)
 
 R3 elec renderer(窓)/ R4 elec web CSR(タブ):
   app(routes / components)⇒ svc。store へは読取専用の購読のみ(L3・L5 豁免③)
   bridge 受信部(on)⇒ handlers 表★(svc 駐地)(P2 入方向 / P3)
-  svc ⇒ store 書込・gateway sender 葉・toMain★(bridge 駐地)(P2 ミラー)
+  svc ⇒ store 書込・gateway sender 葉・toMain★(bridge 駐地)(P2 ミラー)・persister★(svc.connect の deviceId 読取 — §6)
   store(persist)⇒ persister★(bridge 駐地)(§8 永続化)
-  gateway の socket domain index(接続所有者)⇒ handlers 表★・conn(R4 は制御チャネルも自前保持、P6)/ sender 葉 ⇒ conn
+  gateway の mcps 件(R4 は制御チャネルも自前保持、P6)⇒ handlers 表★・conn 保持件(自層)/ business 件(受信を持つ場合)⇒ handlers 表★ / business 件・sender 葉 ⇒ conn 保持件
   バリアント差: .electron = nodeapi 経由 / .web = Web Storage・HTTP / socket の同シグネチャ実装(L7-L)
   禁止: components ⇒ store 書込 / app ⇒ gateway 直消費 / store ⇔ gateway(ダム層は対等)
 
 R5 expo native / R6 expo web:
   app ⇒ svc。store へは読取専用の購読のみ
-  svc ⇒ store 書込・gateway sender 葉
+  svc ⇒ store 書込・gateway sender 葉・persister★(svc.connect の deviceId 読取 — §6)
   store ⇒ persister★(bridge 駐地。.native = AsyncStorage / .web = Web Storage)
-  gateway の socket domain index(接続所有者)⇒ handlers 表★(svc 駐地)・conn / sender 葉 ⇒ conn
+  gateway の mcps 件(制御接続の保持者)⇒ handlers 表★(svc 駐地)・conn 保持件 / business 件(受信を持つ場合)⇒ handlers 表★ / business 件・sender 葉 ⇒ conn 保持件
   注: expo の bridge に入口役はない(受信は gateway。bridge は葉の定義処のみ)
 
-無環の実例(P5): gateway.index ⇒ handlers ⇒ svcTask ⇒ sender ⇒ conn — 層粒度では gateway ↔ svc の往復に見えるが、resolver 粒度では DAG。
+無環の実例(P5): gateway.mcps ⇒ handlers ⇒ svcTask ⇒ sender ⇒ conn — 層粒度では gateway ↔ svc の往復に見えるが、resolver 粒度では DAG。
 ```
 
 ### 3.4 G3 実行時の代表連鎖
 
 ```text
 装配系(1回きり、iron-law L6 順序):
-  R1: dotenv → ioc 全量登録 → cors → plugins → autoload(app)→ mcps/index → listen()
+  R1: dotenv → ioc 全量登録 → cors → plugins → autoload(app)→ graphql 端点組立 → mcps/index → listen()
   R2: app.whenReady → ioc → WindowManager(createWindowN、preload 指定)
-  R3/R4: ioc → Provider → render() / R5/R6: ioc → Provider → Router マウント
+  R3/R4: ioc → コンテナ Provider を最外殻に → render() / R5/R6: ioc → Router マウント(_layout.jsx がコンテナ Provider を張る)
   resolve は全て装配完了後(PROXY の遅延)
 
 要求系(冒頭4行図の骨格):
-  R1: Client → app(restful | graphql | socket)→ svc →(cache-aside: redis.get → MISS → pgsql → redis 書き戻し)→ 応答
+  R1: Client → app(restful | graphql | socket)→ svc →(cache-aside — §7: redis.get → MISS → pgsql → redis 書き戻し)→ 応答
   R2: renderer 発 invoke → preload(nodeapi)→ ipc.handle → svc → storage / gateway → 返信
   R3〜R6: UI → app → svc → store 書込 / gateway 送信
 
 プッシュ系(注入葉の上を逆向きに走る):
   main → renderer: svc(main)→ notifyRenderer(ipc)→ webContents.send → preload → bridge(on)→ handlers 表(svc)→ store / svc → UI 購読反映
-  main → renderer 要求: svc(main)→ requestRenderer(ipc。reqId 表は ipc 内部)→ … → bridge → svc → nodeapi.send('$reply')→ ipc が表引き resolve(P2 乙)
+  main → renderer 要求: svc(main)→ requestRenderer(ipc。reqId 表は ipc 内部)→ … → bridge → svc → nodeapi.send('$reply')→ ipc が表引き resolve(P2)
   renderer → main: svc(renderer)→ toMain(bridge)→ nodeapi.invoke → ipc → svc(main)
-  server → client: svc / mcps(magmid)→ sender(app/socket の domain 直下 _sender/ 駐地)→ socket.io → gateway mcps index(magdev)→ handlers 表(svc)→ 業務 → ack エンベロープ返送
+  server → client: svc / mcps(magmid)→ sender(app/mcps/socket/_sender/ ないし app/<business>/socket/_sender/ 駐地)→ socket.io → gateway の mcps 件 / business 件(magdev)→ handlers 表(svc)→ 業務 → ack エンベロープ返送
 
 永続化系(§8):
   store(zustand persist)→ persister(bridge 駐地・ioc 登録)
@@ -155,25 +164,25 @@ R5 expo native / R6 expo web:
 MCP 指令系(全経路。②は①の後の順序実行):
   Agent(MCP クライアント = LLM ホスト)
     --MCP--> magmid mcps tool handler(args, cradle)(tool は非登録の素モジュール、P4)
-      ① cradle.svc….prepare(args)(svc、magmid)
-      ② cradle.mcpsRequest(clientId, 'cmd:xxx', pre)(sender 葉。駐地 = app/socket/mcps/_sender/index.js、コンテナ中介)
-    --socket.io emitWithAck--> magdev 側 gateway mcps index(R2 デスクトップ = main 単点保持 / R4 タブごと / R5・R6 gateway 直結、P6)
+      ① cradle.svcMcpsCapability0.prepare(args)(svc/mcps、magmid)
+      ② cradle.mcpsRequest(clientId, 'cmd:xxx', pre)(sender 葉。駐地 = app/mcps/socket/_sender/index.js、コンテナ中介)
+    --socket.io emitWithAck--> magdev 側 gateway の mcps 件(R2 デスクトップ = main 単点保持 / R4 タブごと / R5・R6 gateway 直結、P6)
     → handlers 表(svc 駐地)の表引き実行 → svc → store / storage / …
     → ack エンベロープの返送 → request() の Promise 解決 → MCP 応答 → Agent
   オフライン時: peers に不在 → reject(new Error('peer offline: …'))(P1)
 
 接続確立系(§4.5):
-  UI → app → svc.connect() → gateway conn 所有者(conn 書込)→ ハンドシェイク(auth に deviceId + meta)→ magmid app/socket/mcps/index.js(接続受理・peers 登録)
-  `$connect` / `$disconnect` → handlers 表 → store.connState → UI(接続状態の UX 浮上は既裁)
+  UI → app → svc.connect() → gateway conn 所有者(conn 書込)→ ハンドシェイク(auth に clientId + deviceId + meta — §6)→ magmid app/mcps/socket/index.js(接続受理・peers 登録)
+  `$connect` / `$disconnect` → handlers 表 → store.connState → UI(接続状態の UX 浮上 — P3)
 ```
 
 ### 3.5 誤読防止
 
 - 「ioc ↔ 各層」という双方向表記は誤り。G1 は「入口 → ioc → 各層」の一方向であり、G2 に ioc は節点として現れない(コンテナは中介機構)。実装側・消費側が共に依存するのは types/cradle.doc.js の契約である(iron-law L7-D)。
-- 「mcps → app」とは書かない(iron-law L8「app/socket ↮ mcps は恒久 import ゼロ」)。正しくは mcps tool ⇒ svc・sender 葉(sender の駐地が app/socket にあるだけで、層としての app への依存ではない)。
+- 「mcps → app」とは書かない(iron-law L8: app の socket 入口は mcps 層を永遠に呼ばず、mcps 層は層 import ゼロ — 双方向とも import 不在)。正しくは mcps tool ⇒ svc・sender 葉(sender の駐地が app/mcps/socket にあるだけで、層としての app への依存ではない)。
 - bridge は二義を持つ: elec renderer では入口(main プッシュの受信 → handlers 表)+ 葉の定義処(toMain・persister)。expo では葉の定義処のみ(入口役なし。受信は gateway)。
 - windows/ は入口でも svc でもダム層でもない基盤能力(WindowManager はコンテナ登録され、ipc 駐地の notifyRenderer / requestRenderer と入口 main/index.js が消費する)。preload は層ではなく配線(ipcRenderer の唯一の駐地・無コンテナの規約ロード物、L5 豁免①)。
-- ダム層は対等・互いを呼ばない(redis ⇔ pgsql、storage ⇔ gateway、store ⇔ gateway)。入口層も対等・互いを呼ばない。
+- ダム層は対等・互いを呼ばない(redis ⇔ pgsql、storage ⇔ gateway、store ⇔ gateway)。入口層も対等・互いを呼ばない(§3 と §3.3 禁止行の再掲)。
 
 ## 4. IoC 実装細則
 
@@ -233,35 +242,37 @@ export function commandHandlers({ store, svcTask }) { /* … */ }
 
 ### 4.3 ioc/ ディレクトリ
 
-- `ioc/index.js`: 装配と export の専任 — コンテナ構築(PROXY)、横断登録(logger / config / corsConfig 等)、各登録器の順次呼出。fastify 側は同時に `@fastify/awilix` を装配する(`disposeOnClose: true`)。
-- `ioc/<domain>/<business>/index.js`: 業務別登録器。`regStrict` でその business の svc / redis / pgsql capability、handlers 表、gateway 件などの具名ファクトリを列挙する。ディレクトリ + index.js 形にするのは、将来 `{<dir>, <file>}` を並置して拡張できるようにするため。
-- 制御 domain の登録器は `ioc/mcps/index.js`(business 細分なし): mcpsPeers / mcpsEmit / mcpsRequest と svc/socket/mcps の capability を登録する。
+- `ioc/index.js`: 装配と export の専任 — コンテナ構築(PROXY)、横断登録(logger / config(env 値を束ねる具名ファクトリ)/ corsConfig / 接続ファクトリ等)、各登録器の順次呼出。fastify 側は同時に `@fastify/awilix` を装配する(`disposeOnClose: true`)。
+- `ioc/<business>/index.js`: 業務別登録器(ディレクトリ名 = business 名、iron-law L9 格式)。`regStrict` でその business の svc / redis / pgsql capability、handlers 表、gateway 件などの具名ファクトリを列挙する。ディレクトリ + index.js 形にするのは、将来 `{<dir>, <file>}` を並置して拡張できるようにするため。
+- `ioc/mcps/index.js`: 予約スロット mcps の登録器。magmid では mcpsPeers / mcpsEmit / mcpsRequest と svc/mcps の capability、magdev では conn 保持件・sender 葉・handlers 表を登録する。
 - 層間 import は ioc/ にのみ出現する(iron-law L4)。登録は明示であり自動スキャンしない(iron-law L7-O)。
 
 ### 4.4 React 接合
 
-- React 樹の中へはコンテナを props で配らない。ルート(elec: `__root.jsx` / expo: `_layout.jsx`)に Context Provider を1枚置き、ioc で構築したコンテナを value として渡す。
-- コンポーネントは `useContainer()`(Context を読むだけの薄い hook)で cradle を取る(入口特権、iron-law L5 豁免③)。ランタイム : コンテナ : Provider = 1 : 1 : 1(iron-law L6)。
+- React 樹の中へはコンテナを props で配らない。コンテナ Context Provider を1枚だけ置き、ioc で構築したコンテナを value として渡す。マウント点: elec = `renderer/windowN/index.jsx`(render 直前に樹の最外殻へ)/ expo = `app/_layout.jsx`(Expo Router がルートを握るため)。`__root.jsx` はルートレイアウトであり Provider の駐地ではない。
+- Context・Provider・`useContainer()`(Context を読むだけの薄い hook)の定義駐地は hooks/(React 樹側の共有素材)。コンポーネントは `useContainer()` で cradle を取る(入口特権、iron-law L5 豁免③)。ランタイム : コンテナ : Provider = 1 : 1 : 1(iron-law L6)。
 - React Context と awilix は衝突しない: Context は「コンテナへの参照を樹に配布する手段」にすぎず、awilix は React を関知しない(役割が直交)。awilix の browser ビルドは renderer / web CSR / expo native / web で動作実証済み(magdev-tree §3)。
 - コンポーネントは store に読取専用で購読する(zustand vanilla store + `useStore(store, selector)`)。一切の書込は svc 経由。
 
 ### 4.5 装配順序
 
-- ioc 全量登録 → プロトコル / 入口の装配 → `listen()` / `render()` / Router マウント(iron-law L6)。
-- 接続のハンドシェイクは UI が起動する: app → svc.connect() → gateway。resolve は全て装配完了後に発生する(PROXY の遅延により登録順序に免疫)。
+- 装配順序の正典は §3.4 装配系(iron-law L6)。resolve は全て装配完了後に発生し、PROXY の遅延により登録順序に免疫。
+- 接続のハンドシェイクは装配後に起動する: クライアント UI → app → svc.connect() → gateway(UI を持たない elec main の契機は P6)。
 
 ## 5. 通信の定型パターン(P1–P6)
 
 ### P1 sender 注入型(サーバが指令を発する)
 
-- app/socket の domain index が Server(物理コネクタ)と接続受理を持つ。`_sender/index.js` に具名ファクトリ三点を内蔵: peers 保持件(`function mcpsPeers() { return new Map(); }`)、`mcpsEmit`(fire-and-forget)、`mcpsRequest`(`socket.timeout(ms).emitWithAck`、返値がそのまま Promise)。ioc が登録し、mcps tool が cradle 経由で実行する。
-- app/socket ↮ mcps は恒久 import ゼロ。コンテナ中介。
+- 物理 Server は plugins/socket.js が fast-app に1つだけ生成する(§7)。`app/mcps/socket/index.js` が制御 namespace `/mcps` の受理と peers 登録を持つ。
+- `app/mcps/socket/_sender/index.js` に具名ファクトリ三点を内蔵: peers 保持件(`function mcpsPeers() { return new Map(); }`)、`mcpsEmit`(fire-and-forget)、`mcpsRequest`(`socket.timeout(ms).emitWithAck`、返値がそのまま Promise)。ioc が登録し、mcps tool が cradle 経由で実行する。
+- 能動送信が要る business も同型: `app/<business>/socket/_sender/index.js` に sender ファクトリを置き、消費者は svc(P2 の svc ⇒ notifyRenderer と同型)。
+- app の socket 入口 ↮ mcps 層は恒久 import ゼロ。コンテナ中介。
 - sender のオフライン意味論: 対象が peers に不在 → `reject(new Error('peer offline: …'))`。
 
 ### P2 notifyRenderer / requestRenderer 型(elec main ↔ renderer)
 
 - 出方向単方向: ipc が `notifyRenderer` を定義(WindowManager で窓を特定する webContents.send のラッパ)、ioc が登録、svc が注入されて実行 — svc は ipc を識らない。
-- 出方向要求(既裁の乙案): `requestRenderer` は reqId で関連付け、既存の invoke / on / send 三プリミティブを再利用する。関連表は ipc / bridge の内部に封じ、業務コードから不可視(伝送層内部の関連付けは常態であり、iron-law L3 と衝突ゼロ):
+- 出方向要求(既裁: reqId 関連付け方式): `requestRenderer` は reqId で関連付け、既存の invoke / on / send 三プリミティブを再利用する。関連表は ipc / bridge の内部に封じ、業務コードから不可視(伝送層内部の関連付けは常態であり、iron-law L3 と衝突ゼロ):
 
 ```js
 // main/ipc 内部の例示
@@ -304,63 +315,68 @@ export function commandHandlers({ store, svcTask }) {
 - tool はコンテナに入れない(誰も tool を注入しない。iron-law L5 豁免①):
 
 ```js
-export const name = 'do-something';
+export const name = 'app0-business0-capability0';
 export const schema = /* fastify-mcp が要求する入力スキーマ */;
 /** @param {object} args @param {import('../types/cradle.doc.js').Cradle} cradle */
 export async function handler(args, cradle) {
-  const pre = await cradle.svcSocketMcpsCap0.prepare(args);
+  const pre = await cradle.svcMcpsCapability0.prepare(args);
   return cradle.mcpsRequest(args.clientId, 'cmd:xxx', pre);
 }
 ```
 
-- mcps/index.js が装配時に `(args) => handler(args, diContainer.cradle)` を束縛する。servers / tools はファイルシステム規約で自動スキャン(サーバ側は非バンドルの Node であり readdir が可能)。
+- mcps/index.js が装配時に `(args) => handler(args, diContainer.cradle)` を束縛する。tools はファイルシステム規約で自動スキャン(サーバ側は非バンドルの Node であり readdir が可能)。
+- shared/func-* が提供する tool 素モジュールは、fast-app 側 `mcps/tools/` に再 export の薄いファイルを置いて採用する(自動スキャンの対象は自 app の tools/ のみで、node_modules は走査しない)。
 
-### P5 gateway スパースミラー(クライアント)
+### P5 gateway フラットミラー(クライアント)
 
-- gateway は fast-app の app/ と同構の組織を採り、最上位に fast-app 層を前置する(マイクロサービス跨ぎ + base URL の落着点)。実際に消費する端点だけをミラーし、ファイル名は両リポジトリ同座標(= パス一致)。
-- socket の domain 級 index.js = 接続所有者。サーバ側の「1 domain = 1 Server = 1 物理接続」と厳密に 1:1。
-- クライアント側も sender 化する(既裁 C3 乙。環の根絶はトポロジで): conn 保持件ファクトリ(`{ io: null }`、接続所有者が書込)← sender ファクトリが読取。svc には gateway 全体ではなく sender の葉を注入する。注入鎖 gateway → handlers → svc → sender → conn は無環。
+- gateway は business 単位のフラット構成を採る: `gateway/<business>/index.js`(実際に消費する business のみ設置 — スパース)+ `gateway/mcps/index.js`(制御チャネル)。business 名は両リポジトリで同一(iron-law L9 の全域一意性が座標の一致を保証する)。
+- business 件は自業務の restful / graphql 呼出能力と socket namespace(`/<business名>`)を担う。business 名の app プレフィックス → fast-app の base URL 対応は constants の表で解決する。
+- 物理接続の 1:1: サーバ側「1 fast-app = 1 Server」に対し、client は socket.io-client の Manager 多重化(同 base URL の namespace 群は1物理接続を共有)で自然に 1:1 が成立する。
+- クライアント側も sender 化する(既裁。環の根絶はトポロジで): conn 保持件ファクトリ(単純保持の例 `{ io: null }`。制御チャネルの `mcpsConn` は Map — §2・P6)に接続所有者が書込 ← sender ファクトリが読取。svc には gateway 全体ではなく sender の葉を注入する。注入鎖 gateway → handlers → svc → sender → conn は無環。
 
 ### P6 制御チャネルの非特殊化
 
-- 制御チャネルは `app/socket/mcps` という普通の domain にすぎない(業務 domain と同じ構造規則に従う。business 細分を持たない点のみ特例 — §7)。
+- 制御チャネルは「mcps」という予約スロットにすぎない(business と同じ並びに置かれ、同じ構造規則に従う。protocol が socket のみ・business 細分を持たない点だけが特例 — §7)。
+- client 側 `gateway/mcps/index.js` は全消費 fast-app の制御接続を保持する(conn 保持件 `mcpsConn` = Map<app プレフィックス, 接続> — §2)。
 - 全形態が MCP 制御に参加する: elec デスクトップ(main の gateway が単点保持)、elec web CSR(窓・タブごとに自前保持)、expo native / web(gateway 直結)。
+- デスクトップ構成の分岐と契機: renderer 窓の gateway/mcps 件は web CSR 構築でのみ登録する(ioc 登録器が `__PLATFORM__` で分岐 — §8)。main は UI を持たないため、制御接続の確立は入口 main/index.js が装配完了後に svc.connect() を呼ぶことで起動する(§3.4 接続確立系の「UI →」に対応する main 側の契機)。
 
 ## 6. チャネルプロトコル細則
 
 - 意味論の三分: `invoke` = 要求応答、`send` = 単方向、`on` = プッシュ。
-- preload: 汎用の invoke / on / send 三点 + channel ホワイトリスト検査。`contextBridge.exposeInMainWorld('nodeapi', …)` — 全リポジトリ統一名 **nodeapi**(`window.nodeapi` に触れるのは bridge/*.electron.js と preload のみ。ESLint 強制)。
+- preload: 汎用の invoke / on / send 三点 + channel ホワイトリスト検査。`contextBridge.exposeInMainWorld('nodeapi', …)` — 全リポジトリ統一名 **nodeapi**(駐地は iron-law L3 のとおり bridge/*.electron.js と preload のみ)。
 - ack エンベロープの統一: `{ ok: true, data } | { ok: false, error }`。
 - `$` プレフィックス = 予約イベント(`$connect` / `$disconnect` / `$reply` …)。業務イベントでの使用禁止。`$` 表エントリは fire-and-forget であり ack 意味論を持たない。
 - socket.io の予約語(connect / disconnect 等は emit 禁止)は gateway が `$` 表エントリへ写像する。
-- clientId(既裁 R2′):
-  - ランタイム起動時に `crypto.randomUUID()` で生成し、conn 保持件(メモリ)に置く。ストレージに落とさない。六形態統一、ブラウザはタブごとに1 ID。
+- clientId(既裁):
+  - ランタイム起動時に `crypto.randomUUID()` で生成し、conn 保持件(メモリ)に置く。ストレージに落とさない。制御接続を持ちうるクライアント全形態(R2〜R6)で統一、ブラウザはタブごとに1 ID。
   - 同 ID の再接続 → サーバは無条件に旧 socket を置換(数学的に自身のゾンビ接続でしかあり得ない)。
-  - **管轄は制御チャネルプロトコルに限定**(既裁 B): 一般 business socket の peers キーは各業務が独自に定義する(userId / セッション等)。再利用は強制しない。
-- deviceId(既裁 R2′): 安定身元、ハンドシェイクメタデータ。elec デスクトップ = electron-store / native = AsyncStorage / ブラウザ = localStorage(タブ跨ぎ共有こそがその意味論)。
-  - ハンドシェイク auth payload: `{ deviceId, app, window, platform }`。サーバ側 `peers: Map<clientId, { socket, meta }>`。
+  - **管轄は制御チャネルプロトコルに限定**(既裁): 一般 business socket の peers キーは各業務が独自に定義する(userId / セッション等)。再利用は強制しない。
+- deviceId(既裁): 安定身元、ハンドシェイクメタデータ。elec デスクトップ = electron-store / native = AsyncStorage / ブラウザ = localStorage(タブ跨ぎ共有こそがその意味論)。
+  - ハンドシェイク auth payload: `{ clientId, deviceId, app, window, platform }`(window は elec のみ、他形態は null)。サーバは auth の clientId をキーに `peers: Map<clientId, { socket, meta }>` へ登録する。
   - gateway への deviceId の到達経路: svc.connect() が storage / persister から読み**引数渡し**する(gateway に storage 能力を注入しない — ダム層は対等の維持)。
   - LLM 側は「アクティブな接続 + meta」を列挙する。リフレッシュ / 再起動を跨ぐ永続的な指名は一律 deviceId から現在の clientId を逆引きし、タスク中に clientId を保存してはならない。
 
 ## 7. サーバ側固有細則(magmid)
 
 - cache-aside: READ = redis → MISS → pgsql → 方針に従い redis へ書き戻し → 返却。WRITE = pgsql(真実源)→ redis を失効 / 更新。ヒット判定・書き戻し方針・ホットスポット基準などの決定は svc のみが行う。redis 層は get / set(TTL) / del のみ、pgsql 層は SQL のみ。
-- DB 設計: PostgreSQL は業務ごとに schema を分割し、schema 名 = business 名。DB は環境別の2本 — `prev` = 検証用(seed / fake データの投入先。テストも prev を使う)、`prod` = 正式環境(schema 構造は prev と同一)。seed.js が触ってよいのは prev のみ。
-- app / svc / redis / pgsql の四層は同構: プロトコル(restful / graphql / socket)→ domain → business → capability(ファイル)。capability 粒度で 1:1 対応。三種の端点は異なる業務能力を担う(svc が端点別にファイルを分けるのは能力の差異であり、重複実装ではない)。
-- restful: autoload。パスがそのまま URL、プレフィックス /restful。capability ファイルが自身のルート定義を持つ。
-- graphql: domain ごとに1端点(domain の index.js が yoga を組み立て → /graphql/<domain>)。`_schema/<business>/index.js` に typeDefs + 薄い resolver を同居させ、domain index が `@graphql-tools/merge` で統合する。cradle は yoga context で注入(index.js が `fastify.diContainer.cradle` を context に置き、resolver(入口)は context から取って svc を呼ぶだけ)。subscriptions は一律 socket.io へ切替え、graphql ネイティブの購読は使わない。
-- socket: domain ごとに1 Server(独立 path)= 1 物理接続 — 接続の単位は business ではなく domain。`_namespace/<business>/index.js` = 1 business = 1 namespace(論理識別子。domain の物理接続を多重化)。room = namespace 内の実行時グルーピング。autoload が拾うのは domain の index.js のみ(_namespace/ と _sender/ は非ルート接頭辞で除外され、domain index が組み立てる)。
-- mcps 特例: 制御 domain(app/socket/mcps)は business 細分を持たず、受理は index.js、sender は `_sender/index.js`。svc 側は svc/socket/mcps 直下に capability を置く(ドット名は business スロット無しの `fast-app0.mcps.capability0.js`)。
-- plugins/socket.js: 自製 registry(create-only・name/path 一意性検査・corsConfig 既定注入・preClose/onClose 一括停止)。fastify-socket.io(コミュニティ製)は不採用: ①メンテ停止で対応が fastify 4.x 系まで(本リポジトリは fastify 5 系)②decorator 名が `io` に固定され、domain ごとの複数 Server を登録できない — いずれも tarball 検証で確認済み。
-- CORS(既裁 F3): 単一の `corsConfig` ファクトリ(env 駆動のホワイトリスト)を ioc に登録 → ① register.js が `@fastify/cors` をマウントし restful / graphql / mcp の全 fastify ルートをカバー、② plugins/socket.js が `create()` 時に corsConfig を各 Server の既定として注入(上書き可)。理由: Socket.IO は http.Server に直結して fastify のフックを迂回するため、@fastify/cors ではカバーできない。
-- register.js の装配順: ioc → plugins → autoload(app)→ mcps/index。
+- DB 設計: PostgreSQL は業務ごとに schema を分割し、schema 名 = business 名の `-` → `_` 置換形(§2。L9 の一意性により全 fast-app が同居しても衝突しない)。DB は環境別の2本 — `prev` = 検証用(seed / fake データの投入先。テストも prev を使う)、`prod` = 正式環境(schema 構造は prev と同一)。seed.js が触ってよいのは prev のみ。
+- app / svc / redis / pgsql の四層は business 単位で同構: `<層>/<business>/index.js`。capability(具名ファクトリ)粒度で 1:1 対応する。svc はプロトコル非依存 — どの入口(restful / graphql / socket / mcps)から呼ばれても同じ能力を提供し、端点の別を識らない。
+- restful: autoload。`app/<business>/restful/index.js` がルート定義を持つ。URL prefix = `/<business名>` — autoload の `dirNameRoutePrefix` コールバックで protocol ディレクトリ名(restful / graphql / socket)を prefix から除外する(register.js に一元の1関数)。
+- graphql: 1 fast-app = 1 端点 `/graphql`。`app/<business>/graphql/index.js`(autoload 経由のプラグイン)が本 business の typeDefs + 薄い resolver を collector(plugins/graphql.js が decorate)へ登録する。統合と組立は plugins/graphql.js の具名 export が担い(`@graphql-tools/merge` で統合 → yoga を `/graphql` に設置)、register.js は autoload 完了後にそれを呼ぶだけ。型名・ルートフィールドは business 名プレフィックス(§2)で衝突を回避する(単一スキーマにフラット合流するため。重複は merge 時の起動失敗として顕在化)。cradle は yoga context で注入(組立側が `fastify.diContainer.cradle` を context に置き、resolver(入口)は context から取って svc を呼ぶだけ)。subscriptions は一律 socket.io へ切替え、graphql ネイティブの購読は使わない。
+- socket: 1 fast-app = 1 Server(plugins/socket.js が生成)= 1 物理接続。1 business = 1 namespace(`/<business名>`。`app/<business>/socket/index.js` が autoload 経由で `fastify.io` に受理を登録)。制御チャネルは namespace `/mcps`(`app/mcps/socket/index.js`)。room = namespace 内の実行時グルーピング。`_sender/` は非ルート接頭辞で autoload 対象外(ioc の登録器のみが import する)。
+- mcps 予約スロット: business と同じ並びに置くが、protocol は socket のみ(制御チャネルの実体)で business 細分を持たない。svc 側は `svc/mcps/index.js` に制御用 capability(P4 の prepare 等)を置く。
+- MCP Server: 1 fast-app = 1 MCP Server。`mcps/index.js` が Server 定義 + fastify-mcp 搭載 + `mcps/tools/` の自動スキャンを担う。tool 名は business 名プレフィックス(§2)で fast-app 内一意。
+- plugins/socket.js: 単一 Server の生成と装配のみ — Server を fastify.server に接続して `io` に decorate、corsConfig を既定注入(CORS の全体設計は本節 CORS 項)、preClose / onClose で停止。fastify-socket.io(コミュニティ製)と同型のパターンだが、依存としては不採用: 最新 5.1.0(2024-08 公開)の peerDependencies が fastify 4.x 系のまま更新停止しており、本リポジトリの fastify 5 系に適合しない(2026-07 に npm registry で再確認)。
+- CORS(既裁): 単一の `corsConfig` ファクトリ(env 駆動のホワイトリスト)を ioc に登録 → ① register.js が `@fastify/cors` をマウントし restful / graphql / mcp の全 fastify ルートをカバー、② plugins/socket.js が Server 生成時に corsConfig を既定として注入(上書き可)。理由: Socket.IO は http.Server に直結して fastify のフックを迂回するため、@fastify/cors ではカバーできない。
+- register.js の装配順: ioc → @fastify/cors → plugins → autoload(app)→ graphql 端点組立 → mcps/index(正典は §3.4 装配系)。
 
 ## 8. クライアント側固有細則(magdev)
 
 - プラットフォーム分岐: 大差異 → bridge ファイル対。import は一律拡張子なしで書き、バンドラのサフィックス解析が取捨を決める(electron: .electron/.web、expo: .native/.web、必要時のみ .ios/.android が .native に優先)。小差異 → コンパイル時定数 + デッドコード除去(electron: `__PLATFORM__`、expo: `Platform.OS`)。
 - バリアントの契約・サフィックス import 禁止・テスト豁免(F1)の律は iron-law L7-L に一本化(本節では繰り返さない)。追加規則: route ファイルのプラットフォームサフィックスは禁止。alias をプラットフォーム分流に使わない。
-- zustand: vanilla `createStore` を ioc ファクトリが構築。コンポーネントは Context のコンテナから `useStore` で読取専用購読。書込は必ず svc 経由(既裁 Q4)。
-- 状態永続化の駐地は store/(§3.4 永続化系): store → 注入された persister(bridge 定義・ioc 登録)→ [electron] `window.nodeapi.invoke` → main/ipc → svc → storage(electron-store)/ [web] Web Storage / [expo] bridge が AsyncStorage / Web Storage に分流。
+- zustand: vanilla `createStore` を store/ 駐地のファクトリが構築し ioc が登録。コンポーネントは Context のコンテナから `useStore` で読取専用購読。書込は必ず svc 経由(iron-law L3 の帰結、既裁)。
+- 状態永続化の駐地は store/。連鎖の正典は §3.4 永続化系 — bridge が persister を定義し ioc が登録する(分流先: electron = main 経由の electron-store / web = Web Storage / expo native = AsyncStorage)。
 - WindowManager など windows/ の件もコンテナ登録・注入で扱う。
 - 安全硬化: createWindowN は `contextIsolation: true`・`sandbox: true`・`nodeIntegration: false` を釘付け。index.html に CSP(web 構成は `connect-src` にサーバ側オリジンを列挙)。パッケージ期は @electron/fuses で runAsNode / NODE_OPTIONS 等を封鎖。
 - デスクトップ構成は三コンテナ三ランタイム(main + window0 + window1)。制御接続は main のみが持つ。window0 / window1 は完全対称・相互 import なし。共有物は src/ 直下へ引き上げ(環境非依存必須)。
@@ -369,11 +385,11 @@ export async function handler(args, cradle) {
 
 - expo: NativeWind v4。electron: Tailwind v3 — 同一構文系であり、クラス名は両端で共通。
 - tailwind config の content にはプラットフォームバリアント(.electron/.web、.native/.web 等)を含めること。
-- theme(claude design tokens)= `magdev/shared/func-theme`(環境非依存の純能力パッケージ。横断件待遇で直 import 可)。両 app の tailwind config が同じ一枚を参照する。
+- theme(claude design tokens)= `magdev/shared/func-theme`(環境非依存の純能力パッケージ。横断件待遇で直 import 可)。両 app の tailwind config が同じ一枚を参照する。func-theme は magdev のみに存在する。
 
 ## 10. テスト
 
-- 単体: Jest。elec = projects 構成(main: node 環境 / renderer: jsdom 環境)。expo = jest-expo(全リポジトリの Jest アンカー)。ファクトリはスタブ依存の直接呼出でテストする(DI の恩恵)。消費側の単体テストはスタブ件のパラメータ注入で行い、bridge バリアントを解決しない。
+- 単体: Jest。elec = projects 構成(main: node 環境 / renderer: jsdom 環境)。expo = jest-expo。jest 本体のバージョンは jest-expo の対応版に両リポジトリで揃える(この意味で jest-expo が全リポジトリの Jest アンカー)。ファクトリはスタブ依存の直接呼出でテストする(DI の恩恵)。消費側の単体テストはスタブ件のパラメータ注入で行い、bridge バリアントを解決しない。
 - 契約テスト(iron-law L7-L): 全プラットフォームバリアントにパラメータ化実行:
 
 ```js
@@ -385,7 +401,7 @@ describe.each([['electron', electron], ['web', web]])('bridge 契約(%s)', (_n, 
 ```
 
 - 合成ルート統合テスト: elec renderer の Jest project は moduleNameMapper でバリアントを指定(jsdom 既定は .web へ写像)。expo 側は jest-expo のプラットフォーム preset がネイティブ処理。
-- 端点テスト(fastify): `fastify.inject`(restful / graphql)+ socket.io client(socket / subscriptions)。seed は `scripts/seed.js` + `@faker-js/faker` で `prev` DB へ投入(business 別 schema、schema 名 = business 名 — §7 DB 設計)。投入・更新・清掃を担う。
+- 端点テスト(fastify): `fastify.inject`(restful / graphql)+ socket.io client(socket / subscriptions)。seed は `scripts/seed.js` + `@faker-js/faker` で `prev` DB へ投入(business 別 schema。schema 名の導出は §2 — §7 DB 設計)。投入・更新・清掃を担う。
 - E2E: Playwright(elec = electron 系 + web CSR 系の2 projects。expo = web のみ)。Maestro = expo native の E2E。**断線再接続のユースケースは必ずカバー**(登記リスク⑤)。
 - babel: 単一ファイル + `api.env('test')` 分岐(Jest は自動で BABEL_ENV=test を設定する公式分流機構。build / jest の二枚に分けない — 既裁)。
 
@@ -411,7 +427,7 @@ describe.each([['electron', electron], ['web', web]])('bridge 契約(%s)', (_n, 
 
 ## 13. 依存の紀律
 
-- サーバ側の実行時依存 → dependencies(Docker `npm ci --omit=dev` の前提)。構築期 / デスクトップ側依存 → devDependencies。
+- サーバ側: 実行時依存 → dependencies(Docker `npm ci --omit=dev` の前提)、構築・テスト工具 → devDependencies。クライアント側: バンドル対象の実行時ライブラリ → dependencies、構築・テスト工具 → devDependencies(区分の正は各 tree の依存一覧)。
 - アプリは peer 化しない(fast-app / elec-app / expo-app は配備単位)。shared パッケージは fastify 依存ゼロ(環境非依存鉄則からの帰結。型注釈は JSDoc の型参照で行い、workspace の巻き上げで解決)。
 - overrides は最小限: 真のシングルトンのみ(react / react-native は Expo SDK のロック版を基準。fastify は分岐した日の合法候補)。使わずに済むなら使わない。
 - Turborepo は不採用(TS を使わないため増分型ビルドの需要がない)。
@@ -424,7 +440,7 @@ describe.each([['electron', electron], ['web', web]])('bridge 契約(%s)', (_n, 
 - 本リポジトリの md は常に日本語(新字体)で書く。
 - md 本文は手動改行しない: 1論理行 = 1行(エディタは `editor.wordWrap: off` + 水平スクロール前提。.vscode/settings.json に設定済み)。
 - 図は純 Markdown + Mermaid / ```text ブロック。MDX や HTML 埋め込みは使わない。
-- tree 文書内のドット全限定名は説明表記であり、実ファイル名の規約ではない(§2)。
+- tree 文書は1行1ノード(並列のディレクトリ / ファイルを1行に併記しない)。注釈コメントはノードと同じ行に全量を書き、折り返さない。
 
 ---
 

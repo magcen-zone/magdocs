@@ -19,17 +19,17 @@
 - 登録はオブジェクトリテラルのキーで行う(生産ビルドは関数名を mangle するため、実行時の `fn.name` に依存してはならない):
 
   ```js
-  c.register({ d0B0Emit: asFunction(d0B0Emit).singleton() });
+  c.register({ mcpsEmit: asFunction(mcpsEmit).singleton() });
   ```
 
-  dev ビルドでは `regStrict` で「リテラルキー === fn.name」を断言する(dev は無圧縮なので断言が有効。prod では空操作)。minifier の `keep_fnames` は二重保険にしてよいが、正しさの前提にしてはならない。
+  dev ビルドでは `regStrict` で「リテラルキー === fn.name」を断言する(dev は無圧縮なので断言が有効。prod では空操作)。minifier の `keep_fnames` は二重保険にしてよいが、正しさの前提にしてはならない。生産コードの登録は一律 regStrict 経由(code-style §4.1)であり、上のコード例は regStrict が内部で生成する素の形の原理説明である。
 - 匿名関数・アロー関数の登録は禁止(キーが注入名であり、全リポジトリ grep 可達でなければならない)。
 
 ## L2 注入モードとライフサイクルの律
 
 - 注入モードは全端 PROXY に固定。CLASSIC は禁止(圧縮で即壊れる。Hermes の `Function.prototype.toString()` は `[bytecode]` を返す — いずれも実証済み)。
-- awilix の既定 lifetime は TRANSIENT。状態を持つファクトリ(接続・peers・store・holder 等)は明示的に `.singleton()` を付ける。
-- ライフサイクルを持つ資源(pgsql / redis / socket 等)は登録時に必ず `.disposer()` を携行する。fastify 側は `@fastify/awilix` の `disposeOnClose: true` で自動解放。fastify の onClose は LIFO であり、コンテナが最後に dispose → socket が先に切れ接続が後に解放される — 順序は自ずと正しい。
+- awilix の既定 lifetime は TRANSIENT だが、regStrict は singleton を既定にする(code-style §4.1)。状態を持つファクトリ(接続・peers・store・holder 等)は singleton を保証する — regStrict 既定に依ってよく、TRANSIENT が要る時のみ明示する(素の asFunction 直用時は `.singleton()` を明示)。
+- ライフサイクルを持つ登録資源(pgsql / redis 接続等)は登録時に必ず `.disposer()` を携行する。socket.io Server はコンテナ外の装配件であり、plugins/socket.js の preClose / onClose が停止を担う(code-style §7)。fastify 側は `@fastify/awilix` の `disposeOnClose: true` で自動解放。fastify の onClose は LIFO であり、コンテナが最後に dispose → socket が先に切れ接続が後に解放される — 順序は自ずと正しい。
 
 ## L3 駐地律(業務と通信)
 
@@ -44,20 +44,20 @@
 
 ## L4 依存方向とコンテナ中介の律
 
-- 層をまたぐ参照は一律コンテナ経由。直 import が残るのは横断件(constants / helpers / types / error / logger)と同層内部のみ。
+- 層をまたぐ参照は一律コンテナ経由。直 import が残るのは横断件(constants / helpers / types / error)と同層内部のみ。logger は横断件ではなく登録能力であり、原則 cradle.logger で消費する(コンテナ文脈が無い場面 — config・scripts 等 — に限り直構築を許す)。
 - ioc/ は層間 import が許される唯一の場所(合成ルート特権)。ESLint `no-restricted-imports` の files 範囲指定で機械的に強制する。
 - import の向きは常に一方向: 入口ファイル(server.js / register.js・main/index.js・renderer/windowN/index.jsx・expo app/_layout.jsx)→ ioc/ → 各層。各層から ioc/ への import は禁止(Service Locator 化)。ioc/ を import してよいのは入口ファイルと scripts/(コンテナを立てないファクトリ直用の特認)のみ。
-- 登録権は ioc に唯一。ファクトリは職責の駐地で定義し(notifyRenderer は ipc、nodeapi ラッパと persister は bridge、_sender は app/socket の domain 直下)、ioc が import して登録する。入口層は自身を登録しない。
+- 登録権は ioc に唯一。ファクトリは職責の駐地で定義し(notifyRenderer は ipc、nodeapi ラッパと persister は bridge、_sender は `app/mcps/socket/` と能動送信を持つ business の `app/<business>/socket/` 直下)、ioc が import して登録する。入口層は自身を登録しない。
 - パッケージ世界の切り分け(npm パッケージは層ではなく本律の管轄外。サードパーティと shared/func-* は同待遇):
   - 純能力パッケージ(純関数・定数・design tokens): 横断件待遇。どの層からも直 import 可。
-  - 状態を持つ / 注入が要る / ライフサイクルを持つパッケージ能力: ioc が具名ファクトリに包んで登録し、消費側は cradle から取る(postgres.js、node-redis がこの類)。ラッパファクトリは自分のドライバを直 import する(adapter imports its driver)。
+  - 状態を持つ / 注入が要る / ライフサイクルを持つパッケージ能力: ioc が具名ファクトリに包んで登録し、消費側は cradle から取る(postgres.js、node-redis がこの類)。ラッパファクトリは自分のドライバを直 import する(adapter imports its driver)。接続 adapter は固有の職責駐地を持たないため、ioc/index.js 内での定義を許す(「職責の駐地で定義」の唯一の例外)。
   - shared パッケージ内部ではコンテナ構築・cradle 接触を禁止。純関数と純ファクトリのみを export し、依存は一律消費側で注入する(環境非依存の前提)。
 
 ## L5 コンテナ最大化と豁免の律
 
 - awilix を最大限使う: コンテナ化できる箇所は一律コンテナ化し、スタイル統一と疎結合化を図る。
 - 豁免は三類のみ(かつ依存単向性に違反しないこと):
-  1. ファイル規約でロードされる物: autoload ルート、Expo Router / TanStack のページ、preload、各種 config、mcps tool 素モジュール;
+  1. ファイル規約・装配規約でロードされる物: autoload ルート、Expo Router / TanStack のページ、preload、各種 config、plugins/ のプロトコル装配件(register.js が装配時に直用)、mcps tool 素モジュール;
   2. 無依存の純関数 / 定数(helpers、constants、types、error 定義): ラップは疎結合化の利得ゼロでノイズが増えるだけであり、直 import を継続;
   3. React コンポーネントツリー内部: コンポーネントはランタイムごとに1つの Context Provider からコンテナを取る。コンポーネントは入口層に属し、cradle 消費は合法。
 - 遵守事項(違反はアンチパターン):
@@ -67,25 +67,35 @@
 
 ## L6 ランタイム律
 
-- コンテナは JS ランタイム(プロセス / realm)ごとに1個であり、コンテナ同士は互いを認識しない: fastify はマイクロサービスプロセスごと(1サービス = 1コンテナ。@fastify/awilix のリクエストスコープ子スコープは使わない — singleton 既定の帰結)/ elec main で1 / elec renderer は窓ごと(デスクトップ構成は main + window0 + window1 の計3コンテナ)/ expo は全体で1(単一 Hermes ランタイム)/ ブラウザはタブごとに1。
-- 本律の「ランタイム」は code-style §2 の階層語彙 domain(域)とは無関係(旧稿の「領域」表記は廃止)。
+- コンテナは JS ランタイム(プロセス / realm)ごとに1個であり、コンテナ同士は互いを認識しない。app 級の個数は次に固定する:
+  - fastify: 1 fast-app(= 1 マイクロサービスプロセス)に1個。@fastify/awilix のリクエストスコープ子スコープは使わない(singleton 既定の帰結);
+  - expo: 1 app に1個(単一 Hermes ランタイム)。ブラウザ(web 構成)はタブごとに1個;
+  - elec: main に1個 + 窓ごとに1個(デスクトップ構成は main + window0 + window1 の計3個。web CSR 構成はブラウザタブごとに1個 — code-style §3.1 R4)。Electron は main と各窓が別プロセス・別 realm であり、コンテナ(オブジェクト)をプロセス跨ぎで共有できない — この個数が「1 app 1個」に最も近い物理下限である。
 - 装配順序: ioc 全量登録 → プロトコルと入口の装配 → `listen()` / `render()` / Router マウント。一切の resolve は装配完了後に発生する(PROXY の遅延が保証)。
 
 ## L7 SOLID 融合律
 
 > 本律は SOLID の関数式読み替えであり、クラス OOP の教義ではない(SOLID を極限まで適用すると FP に到達する — Seemann「SOLID: the next step is Functional」2014, https://blog.ploeh.dk/2014/03/10/solid-the-next-step-is-functional/)。各原則の FP 対応: S = 純関数と単一責務ファイル、O = 合成と表駆動の拡張、L = バリアントの契約同一、I = 最小依存面の分割代入、D = typedef 契約への共依存。
 
-- **S 単一責務**: ダム層(dumb layer)は純に保つ(redis は get / set / del のみ、pgsql は SQL のみ、gateway は純伝送 + 表引き振り分け、ipc / bridge は通信関数のみ)。capability は一ファイル一能力。一つのモジュールの変更理由は一つ。真実源の単一化(SSOT): 各状態の正本は一箇所のみ — 永続データ = pgsql、UI 状態 = store、接続状態 = conn 保持件、deviceId = storage / persister。
-- **O 開閉**: 拡張 = 新ファイル / 新表エントリ(ディスパッチ表、autoload、mcps 自動スキャン)であり、既存ロジックは改変しない。合成ルート(ioc)は「拡張のために修正する」ことが許される全リポジトリ唯一の場所(設定であってロジックではない)。mcps の servers / tools はファイルシステム規約の自動スキャン、ioc は明示登録 — この非対称は既裁(登録は lifetime / disposer を個別に裁量する必要があり、明示がそのまま文書になる)。
-- **L 里氏替換(バリアント契約律)**: プラットフォームバリアント(bridge.electron/.web、.native/.ios/.android/.web、persister、sender 両端)は同名 export・同シグネチャ・同意味論でなければならない。契約は types/ の共有 typedef で固定し、同一の契約テストを全バリアントにパラメータ化実行して並列検証する(契約テストの存在意義がこの並列検証である)。生産コードでのプラットフォームサフィックスファイルの明示 import は禁止。`*.test.js` と end2end/ は豁免(F1)。この形は RN の platform-specific extensions / webpack resolve が前提とする標準形であり、独自発明ではない。
+- **S 単一責務**: ダム層(dumb layer)は純に保つ(redis は get / set / del のみ、pgsql は SQL のみ、gateway は純伝送 + 表引き振り分け、ipc / bridge は通信関数のみ)。capability = 一能力一具名ファクトリ。小さい business は `<business>/index.js` に複数 capability を同居させてよく、肥大時は同ディレクトリ内で能力ファイルに分割する(ioc の import 先を変えるだけ)。一つのモジュールの変更理由は一つ。真実源の単一化(SSOT): 各状態の正本は一箇所のみ — 永続データ = pgsql、UI 状態 = store、接続状態 = conn 保持件、deviceId = storage / persister。
+- **O 開閉**: 拡張 = 新ファイル / 新表エントリ(ディスパッチ表、autoload、mcps 自動スキャン)であり、既存ロジックは改変しない。合成ルート(ioc)は「拡張のために修正する」ことが許される全リポジトリ唯一の場所(設定であってロジックではない)。mcps の tools はファイルシステム規約の自動スキャン、ioc は明示登録 — この非対称は既裁(登録は lifetime / disposer を個別に裁量する必要があり、明示がそのまま文書になる)。
+- **L 里氏替換(バリアント契約律)**: プラットフォームバリアント(bridge.electron/.web、.native/.ios/.android/.web、persister、sender 両端)は同名 export・同シグネチャ・同意味論でなければならない。契約は types/ の共有 typedef で固定し、同一の契約テストを全バリアントにパラメータ化実行して並列検証する(契約テストの存在意義がこの並列検証である)。生産コードでのプラットフォームサフィックスファイルの明示 import は禁止。`*.test.js` と end2end/ は豁免する(この豁免を F1 と呼ぶ)。この形は RN の platform-specific extensions / webpack resolve が前提とする標準形であり、独自発明ではない。
 - **I 接口分離**: 登録粒度 = 能力級の具名ファクトリ。神オブジェクト登録を禁ずる。ファクトリは必要なキーだけを分割代入で受け取る(JSDoc `Pick<Cradle,…>` で最小依存面を明示)。svc には gateway 全体ではなく sender の葉を注入する。入口層が cradle 全体を持つのは有界の妥協であり、界 = 「入口は薄く、業務ゼロ」。
 - **D 依存倒置**: 高層と低層は共に抽象へ依存する — 注入キーの契約は types/ の typedef で固定し、実装側と消費側が同じ一枚を参照する。L4 により全量実現。
 
 ## L8 入口特則律
 
 - 入口層は thin・業務ゼロ・振り分けのみ。
-- mcps 特則: mcps は LLM が MCP プロトコル経由でのみ起動する。層 import ゼロ(純 cradle 消費者であり、順方向の svc import すら禁止)。app/socket は mcps を永遠に呼ばない。制御は自マイクロサービスに自治(絶対に他マイクロサービスへ跨がない)。
+- mcps 特則: mcps 層(src/mcps/)は LLM が MCP プロトコル経由でのみ起動する。層 import ゼロ(純 cradle 消費者であり、順方向の svc import すら禁止)。app の socket 入口は mcps 層を永遠に呼ばない。制御は自マイクロサービスに自治(絶対に他マイクロサービスへ跨がない)。
 - サーバ側は MCP の能動通知を放棄: 一切を LLM のプルで行い、オンライン状態は cradle 経由で peers を読む(既裁の制限)。
+
+## L9 命名律(app と business)
+
+- app 名の形は `<kind>-<name>`。kind ∈ { fast, func, elec, expo } は不変であり、変名は常に name 部のみを変える(プレースホルダ fast-app0 / func-app0 / elec-app / expo-app では「app0」「app」が name 部)。
+- business 名は常に `<app>-<business>` 格式で書く。`<app>` = 所属 fast-app の name 部と恒久一致(プレースホルダ: fast-app0 の business は app0-business0 / app0-business1)。
+- fast-app の name 部は fast-app 間で一意。帰結として business 名は全リポジトリ横断で一意であり、URL・socket namespace・PostgreSQL schema・graphql 型名・MCP tool 名・cradle キーの衝突は構造的に起きない(導出規則は code-style §2)。
+- fast-app を変名する時は、その business 名のプレフィックスと全導出形(schema / namespace / URL / tool 名 / キー)が機械的に連動する。
+- 本律に違反する命名を開発中に発見した場合、自動修正してはならない — ユーザに警告し、訂正の裁定を仰ぐこと。
 
 ## レッドライン信号
 
@@ -93,5 +103,4 @@
   1. 純化できる共通ロジック → helpers/ または shared パッケージ(純関数は自ずと環を出る);
   2. 職責混在による環 → S 原則で分割(職責の修正であり、新抽象の追加ではない);
   3. 真に両ファクトリが共に必要とする状態能力 → 独立の capability ファクトリ化(その時点でそれは本来一つの capability である)。
-- `FST_ERR_DEC_ALREADY_PRESENT` = socket registry の name / path 衝突。発見次第、即修正。
 - fastify の二重インスタンス = レッドライン。CI で `npm ls fastify` により単一インスタンスを断言(fastify-mcp のパッケージング欠陥の緩和。真に分岐した日には fastify は「真のシングルトン」資格を持ち、ルート overrides ホワイトリストの合法候補となる)。
