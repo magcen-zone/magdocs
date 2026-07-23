@@ -3,6 +3,7 @@
 > 適用範囲: magmid(サーバ側 monorepo)と magdev(クライアント側 monorepo)の全 workspace。
 > 鉄律は最高位の制約であり、いかなるコード・レビュー・生成物もこれに違反してはならない。例外は律文内に明示された豁免に限る。
 > 細則と定型パターンは code-style.md、ディレクトリ構造と依存一覧は magmid-tree-dependency.md / magdev-tree-dependency.md を参照。
+> 総則: 全コード(実業務・テスト・スクリプト)は常に人間の読みやすさと簡潔さを確保する。可読性は律と同格の必須品質であり、凝った定型より読める素直さを優先する。
 
 ---
 
@@ -46,7 +47,7 @@
 - 層をまたぐ参照は一律コンテナ経由。直 import が残るのは横断件(constants / helpers / types / error / logger)と同層内部のみ。
 - ioc/ は層間 import が許される唯一の場所(合成ルート特権)。ESLint `no-restricted-imports` の files 範囲指定で機械的に強制する。
 - import の向きは常に一方向: 入口ファイル(server.js / register.js・main/index.js・renderer/windowN/index.jsx・expo app/_layout.jsx)→ ioc/ → 各層。各層から ioc/ への import は禁止(Service Locator 化)。ioc/ を import してよいのは入口ファイルと scripts/(コンテナを立てないファクトリ直用の特認)のみ。
-- 登録権は ioc に唯一。ファクトリは職責の駐地で定義し(notifyRenderer は ipc、nodeapi ラッパと persister は bridge、_sender は app/socket)、ioc が import して登録する。入口層は自身を登録しない。
+- 登録権は ioc に唯一。ファクトリは職責の駐地で定義し(notifyRenderer は ipc、nodeapi ラッパと persister は bridge、_sender は app/socket の domain 直下)、ioc が import して登録する。入口層は自身を登録しない。
 - パッケージ世界の切り分け(npm パッケージは層ではなく本律の管轄外。サードパーティと shared/func-* は同待遇):
   - 純能力パッケージ(純関数・定数・design tokens): 横断件待遇。どの層からも直 import 可。
   - 状態を持つ / 注入が要る / ライフサイクルを持つパッケージ能力: ioc が具名ファクトリに包んで登録し、消費側は cradle から取る(postgres.js、node-redis がこの類)。ラッパファクトリは自分のドライバを直 import する(adapter imports its driver)。
