@@ -1,7 +1,7 @@
 # magmid-tree-dependency.md — サーバ側 monorepo のディレクトリツリーと依存
 
 > 効力は iron-law.md に次ぐ。パターン細則は code-style.md を参照。
-> ツリーは汎用テンプレート: プレースホルダ 0/1 は「異なる」ことの例示にすぎない。business プレースホルダ(app0-business0 / app0-business1)は完全展開し、同構の app 級兄弟(fast-app1 / func-app1)は1行+コメントで示す(注釈は 0 番の初出に集約し、兄弟側では省く)。
+> ツリーは汎用テンプレート: プレースホルダ 0/1 は「異なる」ことの例示にすぎない。business プレースホルダ(app0-business0 / app0-business1 と制御スロット app0-mcps)は完全展開し、同構の app 級兄弟(fast-app1 / func-app1)は1行+コメントで示す(注釈は 0 番の初出に集約し、兄弟側では省く)。
 > 書式は code-style §14 に従う: 1行1ノード(並列併記なし)、注釈はノードと同じ行に全量(折り返しなし)。
 > 方向(import・注入・実行時)の正典は code-style §3.1–3.4。
 
@@ -16,23 +16,23 @@ magmid/                                          # サーバ側 monorepo(npm wor
 │   │   ├── src/
 │   │   │   ├── ioc/                             # 合成ルート。層間 import の唯一の合法地(L4)
 │   │   │   │   ├── index.js                     # コンテナ構築(PROXY)+ @fastify/awilix(disposeOnClose)+ 横断登録: logger / config(env 値を束ねる具名ファクトリ)/ corsConfig / pgsql・redis 接続ファクトリ(disposer 携行)→ 各登録器を順次呼出
-│   │   │   │   ├── mcps/
-│   │   │   │   │   └── index.js                 # 予約スロット mcps の登録器: mcpsPeers / mcpsEmit / mcpsRequest + svc/mcps の capability
+│   │   │   │   ├── app0-mcps/
+│   │   │   │   │   └── index.js                 # 制御スロットの登録器: app0McpsPeers / app0McpsEmit / app0McpsRequest + svc/app0-mcps の capability
 │   │   │   │   ├── app0-business0/
-│   │   │   │   │   └── index.js                 # 業務別登録器: regStrict で本 business の svc / redis / pgsql capability 等を列挙(dir + index.js 形は将来 {<dir>,<file>} を並置する拡張用 — §4.3)
+│   │   │   │   │   └── index.js                 # 業務別登録器: regStrict で本 business の svc / redis / pgsql capability 等を列挙(dir + index.js 形は将来 {<dir>,<file>} を並置する拡張用 — code-style §4.3)
 │   │   │   │   └── app0-business1/
 │   │   │   │       └── index.js
-│   │   │   ├── app/                             # ══ 入口層(thin・業務ゼロ・cradle 経由で svc を呼ぶのみ)══
-│   │   │   │   ├── mcps/                        # 予約スロット: MCP 制御チャネル(P6。protocol は socket のみ・business 細分なし)
+│   │   │   ├── app/                             # ══ 入口層(thin・業務ゼロ。cradle 経由で svc を呼ぶ — 制御入口は peers 件も消費、code-style §3.3)══
+│   │   │   │   ├── app0-mcps/                   # 制御スロット(P6。protocol は socket のみ・business 細分なし — code-style §7)
 │   │   │   │   │   └── socket/
-│   │   │   │   │       ├── index.js             # 制御 namespace /mcps の受理・peers 登録(autoload 対象。auth payload に clientId + deviceId + meta — §6)
+│   │   │   │   │       ├── index.js             # 制御 namespace /app0-mcps の受理・peers 登録(autoload 対象。auth payload に clientId + deviceId + meta — code-style §6)
 │   │   │   │   │       └── _sender/
-│   │   │   │   │           └── index.js         # P1 sender ファクトリ群: mcpsPeers / mcpsEmit / mcpsRequest(非ルート接頭辞で autoload 対象外。ioc の登録器のみが import)
+│   │   │   │   │           └── index.js         # P1 sender ファクトリ群: app0McpsPeers / app0McpsEmit / app0McpsRequest(非ルート接頭辞で autoload 対象外。ioc の登録器のみが import)
 │   │   │   │   ├── app0-business0/
 │   │   │   │   │   ├── restful/
-│   │   │   │   │   │   └── index.js             # ルート定義(fastify プラグイン)。URL prefix = /app0-business0(dirNameRoutePrefix が protocol 名を除外 — §7)
+│   │   │   │   │   │   └── index.js             # ルート定義(fastify プラグイン)。URL prefix = /app0-business0(dirNameRoutePrefix が protocol 名を除外 — code-style §7)
 │   │   │   │   │   ├── graphql/
-│   │   │   │   │   │   └── index.js             # 本 business の typeDefs + 薄い resolver を collector へ登録(§7)。resolver は context の cradle で svc を呼ぶだけ
+│   │   │   │   │   │   └── index.js             # 本 business の typeDefs + 薄い resolver を collector へ登録(code-style §7)。resolver は context の cradle で svc を呼ぶだけ
 │   │   │   │   │   └── socket/
 │   │   │   │   │       ├── index.js             # namespace /app0-business0 の受理を fastify.io に登録(イベント → cradle 経由で svc)
 │   │   │   │   │       └── _sender/
@@ -47,8 +47,8 @@ magmid/                                          # サーバ側 monorepo(npm wor
 │   │   │   │           └── _sender/
 │   │   │   │               └── index.js         # 設置は任意 — 能動送信を持つ business のみ
 │   │   │   ├── svc/                             # ══ 業務層(プロトコル非依存)。cache-aside の決定はこの層のみ ══
-│   │   │   │   ├── mcps/
-│   │   │   │   │   └── index.js                 # 制御用 capability(mcps tool の prepare 等 — P4)
+│   │   │   │   ├── app0-mcps/
+│   │   │   │   │   └── index.js                 # 制御用 capability(mcps tool の prepare 等 — P4。キーは svcApp0McpsCapability0 式 — code-style §2)
 │   │   │   │   ├── app0-business0/
 │   │   │   │   │   └── index.js                 # 本 business の capability 具名ファクトリ群(一能力一ファクトリ。肥大時は同 dir に能力ファイルを分割 — L7-S)
 │   │   │   │   └── app0-business1/
@@ -60,26 +60,27 @@ magmid/                                          # サーバ側 monorepo(npm wor
 │   │   │   │       └── index.js
 │   │   │   ├── pgsql/                           # ══ 永続のダム層(データの真実源): SQL のみ ══
 │   │   │   │   ├── app0-business0/
-│   │   │   │   │   └── index.js                 # svc と capability 1:1。ファクトリに pgsql 接続を注入。schema = app0_business0(§2 導出)
+│   │   │   │   │   └── index.js                 # svc と capability 1:1。ファクトリに pgsql 接続を注入。schema = app0_business0(code-style §2 導出)
 │   │   │   │   └── app0-business1/
 │   │   │   │       └── index.js
 │   │   │   ├── mcps/                            # ══ MCP 入口層。LLM が MCP プロトコル経由でのみ起動(層 import ゼロ・純 cradle 消費者、L8。自治: 他マイクロサービスへ跨がない)══
 │   │   │   │   ├── index.js                     # 1 fast-app = 1 MCP Server: Server 定義 + fastify-mcp 搭載 + tools/ の自動スキャン(L7-O)。tool を (args) => handler(args, diContainer.cradle) で束縛
-│   │   │   │   └── tools/                       # tool 素モジュール { name, schema, handler(args, cradle) }(P4)。ファイル名 = tool 名 = business 名プレフィックス付きで fast-app 内一意(§2)
-│   │   │   │       ├── app0-business0-capability0.js
-│   │   │   │       └── app0-business1-capability0.js
-│   │   │   ├── plugins/                         # プロトコル装配件
-│   │   │   │   ├── socket.js                    # 単一 Socket.IO Server の生成: fastify.server に接続し io に decorate。corsConfig 既定注入(上書き可)・preClose / onClose で停止。fastify-socket.io 同型・依存不採用の経緯は §7
-│   │   │   │   └── graphql.js                   # schema collector の decorate + /graphql 端点組立の具名 export(register.js が autoload 後に呼ぶ — §7)
+│   │   │   │   └── tools/                       # tool 束ファイル: 1 business = 1 ファイル、tool 定義 { name, schema, handler } を具名 export で複数内蔵(P4)。tool 名は business 名プレフィックスで fast-app 内一意(code-style §2)
+│   │   │   │       ├── app0-business0.js
+│   │   │   │       └── app0-business1.js
+│   │   │   ├── plugins/                         # プロトコル装配件(redis / pgsql の装配プラグインは不要 — データ基盤登記と code-style §7)
+│   │   │   │   ├── socket.js                    # 単一 Socket.IO Server の生成: fastify.server に接続し io に decorate。corsConfig 既定注入(上書き可)・preClose / onClose で停止。fastify-socket.io 同型・依存不採用の経緯と inline 回避の理由は code-style §7
+│   │   │   │   └── graphql.js                   # schema collector の decorate + /graphql 端点組立の具名 export(register.js が autoload 後に呼ぶ)。公式 fastify プラグイン不存在のため手動統合レシピの駐地 — code-style §7
+│   │   │   ├── hooks/                           # fastify 共通フック関数の駐地(onRequest / preHandler 等の再利用フック。app のルート定義・plugins が装着する入口側素材 — code-style §7)
 │   │   │   ├── constants/                       # 横断件(全層直 import 可、L5 豁免②)
 │   │   │   ├── helpers/                         # 横断件(純関数)
 │   │   │   ├── error/                           # 横断件(エラー定義)
 │   │   │   ├── logger/                          # tslog ラッパファクトリ(ioc 登録。コンテナ文脈が無い場面はローカルインスタンスを直接構築)
-│   │   │   ├── types/                           # JSDoc typedef(配下は常に .doc.js 接尾辞 — §2)。cradle.doc.js = 注入キー契約(L7-D)
+│   │   │   ├── types/                           # JSDoc typedef(配下は常に .doc.js 接尾辞 — code-style §2)。cradle.doc.js = 注入キー契約(L7-D)
 │   │   │   ├── register.js                      # 装配順: ioc → @fastify/cors → plugins → autoload(app。dirNameRoutePrefix で protocol 名除外)→ graphql 端点組立 → mcps/index(L6 順序)
 │   │   │   └── server.js                        # 起動入口: dotenv → register → listen
 │   │   ├── docs/                                # 本マイクロサービスの設計文書
-│   │   ├── scripts/                             # seed.js: @faker-js/faker で prev DB へ投入・更新・清掃(business 別 schema — §7 DB 設計。ioc の接続ファクトリを直 import して接続し、fastify は起動しない)
+│   │   ├── scripts/                             # seed.js: @faker-js/faker で prev DB へ投入・更新・清掃(business 別 schema — code-style §7 DB 設計。ioc の接続ファクトリを直 import して接続し、fastify は起動しない)
 │   │   ├── .env                                 # dotenv が読む
 │   │   ├── .gitignore
 │   │   ├── babel.config.cjs                     # Jest 専用(バンドラなし)。api.env('test') 分岐
@@ -88,7 +89,7 @@ magmid/                                          # サーバ側 monorepo(npm wor
 │   │   ├── jsconfig.json                        # JSDoc / path 設定
 │   │   ├── package.json                         # name: @magmid/fast-app0 / type: module
 │   │   └── README.md
-│   └── fast-app1/                               # fast-app0 と同構(business 名のプレフィックスのみ app1- になる — L9)
+│   └── fast-app1/                               # fast-app0 と同構(app1-mcps / app1-business* — プレフィックスのみ app1-、L9)
 ├── shared/                                      # マイクロサービス横断の能力パッケージ(workspace: shared/*)
 │   ├── func-app0/                               # 1パッケージ1能力。環境非依存。パッケージ内はコンテナ禁止・cradle 禁止(L4)
 │   │   ├── src/
@@ -97,6 +98,7 @@ magmid/                                          # サーバ側 monorepo(npm wor
 │   │   │   ├── redis.js                         # キャッシュ能力の純ファクトリ(接続は消費側注入)
 │   │   │   ├── pgsql.js                         # データ能力の純ファクトリ(接続は消費側注入)
 │   │   │   ├── mcps/                            # MCP tool 素モジュール(handler(args, cradle) 形。消費側 fast-app が mcps/tools/ に再 export して採用 — P4)
+│   │   │   ├── hooks/                           # fastify フック素材(環境非依存の入口側素材 — code-style §7)
 │   │   │   ├── constants/
 │   │   │   ├── helpers/
 │   │   │   ├── error/
@@ -121,6 +123,8 @@ magmid/                                          # サーバ側 monorepo(npm wor
 ├── package-lock.json
 └── package.json                                 # workspaces: ["apps/*","shared/*"] / type: module / private: true / devDependencies に lint・format・型検査を集約
 ```
+
+> データ基盤(正規登記): PostgreSQL は GCP Cloud SQL for PostgreSQL / Aliyun RDS PostgreSQL、キャッシュは GCP Memorystore for Valkey / Aliyun Tair を使用する。いずれも単一インスタンス構成であり、クラスタは使わない。Valkey / Tair は Redis プロトコル互換のため node-redis(単一ノードモード)で、Cloud SQL / RDS は標準 PostgreSQL プロトコルのため postgres.js で、そのまま接続できる。接続は ioc の接続ファクトリ + disposer で完結するため、plugins/redis.js・plugins/pgsql.js は不要である(code-style §7)。
 
 ## 2. 依存一覧
 
@@ -147,15 +151,25 @@ magmid/                                          # サーバ側 monorepo(npm wor
 
 ### fast-app*(devDependencies)
 
-jest / babel-jest / @babel/core / @babel/preset-env(Jest 変換。babel は単一ファイル)、@playwright/test、socket.io-client(端点テストのドライバ)、@faker-js/faker(seed)。
+| パッケージ | 用途 | 実証 |
+|---|---|---|
+| jest / babel-jest / @babel/core / @babel/preset-env | 単体テストと変換(babel は単一ファイル — code-style §10) | — |
+| @playwright/test | E2E(断線再接続ユースケース含む) | — |
+| socket.io-client | 端点テストのドライバ | — |
+| @faker-js/faker | seed(prev DB への fake データ投入 — code-style §10) | — |
 
 ### リポジトリ根(devDependencies。集約)
 
-eslint / @eslint/js / prettier / eslint-config-prettier / eslint-plugin-security / typescript(tsc は型検査のみ)。
+| パッケージ | 用途 | 実証 |
+|---|---|---|
+| eslint / @eslint/js | Lint 本体(v9 flat config — code-style §11) | — |
+| prettier / eslint-config-prettier | フォーマット(検査は独立の prettier --check) | — |
+| eslint-plugin-security | 全 src への範囲適用(code-style §11) | — |
+| typescript | tsc 型検査のみ(emit しない — code-style §1) | — |
 
 ## 3. 配備メモ
 
-- GCP Cloud Run + Aliyun SAE の双クラウド。Docker 多段構築 + `npm ci --omit=dev`(workspace 感知の剪定。shared パッケージも同梱)。
+- 双クラウド構成: GCP(Cloud Run + Cloud SQL for PostgreSQL + Memorystore for Valkey)/ Aliyun(SAE + RDS PostgreSQL + Tair)。DB・キャッシュはいずれも単一インスタンス(非クラスタ — データ基盤登記)。Docker 多段構築 + `npm ci --omit=dev`(workspace 感知の剪定。shared パッケージも同梱)。
 - イメージはソースのディレクトリ構造を保持し、単一ファイルへの bundle はしない(@fastify/autoload と mcps の自動スキャンが実行時のディレクトリ走査に依存)。
 - WS 時限対策は code-style 付録A-⑤(同ランタイム再接続 + 同 ID 置換。設計層で免疫)。
 - CI: `npm ls fastify` の単一インスタンス断言(iron-law レッドライン信号)。
