@@ -22,47 +22,38 @@ magdev/                                          # クライアント側 monorep
 │   │   ├── src/                                 # src 直下 = main / preload / renderer のみ(code-style §8。プロセス跨ぎの共有ディレクトリは持たない)
 │   │   │   ├── main/                            # ══ メインプロセス(Node、webpack バンドル)══
 │   │   │   │   ├── ioc/                         # 合成ルート(L4 / L6)
-│   │   │   │   │   ├── index.js                 # コンテナ構築(PROXY)+ 横断登録(logger 等)+ notifyRenderer / requestRenderer の登録(P2)→ 各登録器を順次呼出
-│   │   │   │   │   ├── app0-mcps/
-│   │   │   │   │   │   └── index.js             # 制御スロット登録器(fast-app0 向け): app0McpsConn・app0McpsEmit / app0McpsRequest・app0McpsHandlers(svc 部分表の合成 — P3・code-style §2)
-│   │   │   │   │   ├── app1-mcps/
-│   │   │   │   │   │   └── index.js
+│   │   │   │   │   ├── index.js                 # コンテナ構築(PROXY)+ 横断登録(logger・clientIdentity(code-style §6)等)+ notifyRenderer / requestRenderer の登録(P2)→ 各登録器を順次呼出
 │   │   │   │   │   ├── main-business0/
-│   │   │   │   │   │   └── index.js             # 業務別登録器(端末座標 main-*。dir + index.js 形は拡張用 — code-style §4.3)
+│   │   │   │   │   │   └── index.js             # 業務別登録器(端末座標 main-*。handlers 表・消費 gateway 件もここで登録 — code-style §4.3。dir + index.js 形は拡張用)
 │   │   │   │   │   └── main-business1/
 │   │   │   │   │       └── index.js
 │   │   │   │   ├── ipc/                         # 入口 + main 側の IPC 駐地(L3 の2箇所の一): ipcMain.handle / on(入方向は cradle 経由で svc を呼ぶ)・webContents.send のラッパ(WindowManager で窓を特定)・requestRenderer の reqId 関連表はここに封じる(P2)
 │   │   │   │   │   └── menu/                    # メニュー / tray / 右クリック(入口の一つ。cradle 経由で svc を呼ぶのみ)
-│   │   │   │   ├── gateway/                     # ダム層: fastify への通信(P5 サーバ座標のフラットミラー)。制御チャネルの所有者(デスクトップ構成では main のみ、P6)
-│   │   │   │   │   ├── app0-mcps/
-│   │   │   │   │   │   └── index.js             # fast-app0 への制御チャネル件: conn 保持(app0McpsConn)・受理は handlers 表引き(P3)・emit / request 葉(svc には葉を注入 — P5)
+│   │   │   │   ├── gateway/                     # ダム層: fastify への通信(P5 サーバ座標のフラットミラー)。サーバ接続(socket / sse / MCP セッション)の所有者(デスクトップ構成では main のみ — P6)
 │   │   │   │   │   ├── app0-business0/
-│   │   │   │   │   │   └── index.js             # 実際に消費するサーバ業務のみ設置(スパース)。restful / graphql 呼出能力 + socket namespace /app0-business0(base URL は constants の対応表 — P5)
+│   │   │   │   │   │   └── index.js             # 実際に消費するサーバ業務のみ設置(スパース)。restful / graphql 呼出能力 + socket namespace /app0-business0 + sse 購読(eventsource-client)+ 必要時 MCP tool 呼出(P5・P6。base URL は constants の対応表)
 │   │   │   │   │   ├── app0-business1/
-│   │   │   │   │   │   └── index.js
-│   │   │   │   │   ├── app1-mcps/
 │   │   │   │   │   │   └── index.js
 │   │   │   │   │   ├── app1-business0/
 │   │   │   │   │   │   └── index.js
 │   │   │   │   │   └── app1-business1/
 │   │   │   │   │       └── index.js
-│   │   │   │   ├── svc/                         # 業務層(OS 級業務・端末座標 main-*)。cmd 部分表の定義処(P3)
+│   │   │   │   ├── svc/                         # 業務層(OS 級業務・端末座標 main-*)。handlers 表の定義処(P3)
 │   │   │   │   │   ├── main-business0/
-│   │   │   │   │   │   └── index.js             # 端末業務の capability 具名ファクトリ群 + cmd 部分表の export(P3。肥大時は同 dir に能力ファイル分割 — L7-S)
+│   │   │   │   │   │   └── index.js             # 端末業務の capability 具名ファクトリ群 + handlers 表の export(P3。複数業務での消費時のみ部分表を ioc 合成。肥大時は同 dir に能力ファイル分割 — L7-S)
 │   │   │   │   │   └── main-business1/
 │   │   │   │   │       └── index.js
 │   │   │   │   ├── storage/                     # ダム層: electron-store の純読み書き(deviceId の駐地)
-│   │   │   │   ├── windows/                     # WindowManager と窓生成の駐地(code-style §8)
+│   │   │   │   ├── windows/                     # WindowManager と窓生成の駐地(code-style §8。集約 index.js は置かず、ioc が WindowManager.js を直 import)
 │   │   │   │   │   ├── WindowManager.js         # 窓の生成・追跡・sendTo を担うファクトリ(コンテナ登録。ファクトリ関数名 = キー windowManager。ipc の notifyRenderer / requestRenderer と入口 main/index.js が消費)
 │   │   │   │   │   ├── createWindow0.js         # window0 の BrowserWindow 生成: preload 指定 + 安全硬化の釘付け(contextIsolation / sandbox 有効・nodeIntegration 無効 — code-style §8)
-│   │   │   │   │   ├── createWindow1.js         # window1 の同上
-│   │   │   │   │   └── index.js                 # 具名 export の集約(ioc の import 口)
+│   │   │   │   │   └── createWindow1.js         # window1 の同上
 │   │   │   │   ├── constants/                   # 横断件(main 側): 直 import 可は constants / helpers / error / types — L4。base URL 対応表(P5)もここ
 │   │   │   │   ├── helpers/
 │   │   │   │   ├── error/
 │   │   │   │   ├── logger/                      # tslog ラッパファクトリ(main コンテナで登録。直構築はコンテナ外文脈のみ — L4)
 │   │   │   │   ├── types/                       # JSDoc typedef(配下は常に .doc.js — code-style §2)。cradle.doc.js = main コンテナの注入キー契約(L7-D)
-│   │   │   │   └── index.js                     # 入口: app.whenReady → ioc 装配 → WindowManager → svc.connect()(制御接続の契機 — P6。L6 順序)
+│   │   │   │   └── index.js                     # Electron main プロセスのエントリ(webpack mainConfig の entry): app.whenReady → ioc 装配 → WindowManager → svc.connect()(サーバ接続 — socket + sse 購読 — の契機、P6。L6 順序)
 │   │   │   ├── preload/                         # contextBridge の薄い橋。窓ごとに1枚
 │   │   │   │   ├── window0.preload.js           # exposeInMainWorld('mainapi', { invoke/on/send })+ channel ホワイトリスト(ipcRenderer の唯一駐地)
 │   │   │   │   └── window1.preload.js
@@ -85,29 +76,21 @@ magdev/                                          # クライアント側 monorep
 │   │   │       │   │   ├── bridge.electron.js   # 入方向プッシュ bridge→svc。toMain・persister ファクトリの定義処
 │   │   │       │   │   └── bridge.web.js        # web の双子: 同名・同シグネチャ(L7-L)。HTTP / WebStorage 実装
 │   │   │       │   ├── ioc/                     # 窓ごとに1コンテナ(L6)
-│   │   │       │   │   ├── index.js             # コンテナ構築(PROXY)+ 横断登録 → 各登録器を順次呼出
-│   │   │       │   │   ├── app0-mcps/
-│   │   │       │   │   │   └── index.js         # 制御スロット登録器(fast-app0 向け): app0McpsConn・app0McpsEmit / app0McpsRequest・app0McpsHandlers(svc 部分表の合成 — P3・code-style §2)
-│   │   │       │   │   ├── app1-mcps/
-│   │   │       │   │   │   └── index.js
+│   │   │       │   │   ├── index.js             # コンテナ構築(PROXY)+ 横断登録(clientIdentity は web CSR のみ — code-style §6)→ 各登録器を順次呼出
 │   │   │       │   │   ├── window0-business0/
 │   │   │       │   │   │   └── index.js         # 業務別登録器(端末座標 window0-* — code-style §4.3)
 │   │   │       │   │   └── window0-business1/
 │   │   │       │   │       └── index.js
-│   │   │       │   ├── gateway/                 # ダム層: P5 サーバ座標のフラットミラー(web CSR 構成では制御チャネルもここが直結。タブごと1ランタイム1 ID)
-│   │   │       │   │   ├── app0-mcps/
-│   │   │       │   │   │   └── index.js         # web CSR 構築でのみ登録(__PLATFORM__ 分岐 — P6)。制御接続の保持(app0McpsConn)・handlers 表引き・emit / request 葉
+│   │   │       │   ├── gateway/                 # ダム層: P5 サーバ座標のフラットミラー(gateway 件は web CSR 構築でのみ登録 — 件ごと全体を __PLATFORM__ 分岐、P6。タブごと1ランタイム1 ID)
 │   │   │       │   │   ├── app0-business0/
 │   │   │       │   │   │   └── index.js         # 実際に消費するサーバ業務のみ設置(スパース)
 │   │   │       │   │   ├── app0-business1/
-│   │   │       │   │   │   └── index.js
-│   │   │       │   │   ├── app1-mcps/
 │   │   │       │   │   │   └── index.js
 │   │   │       │   │   ├── app1-business0/
 │   │   │       │   │   │   └── index.js
 │   │   │       │   │   └── app1-business1/
 │   │   │       │   │       └── index.js
-│   │   │       │   ├── svc/                     # 業務層(端末座標 window0-*)。handlers 部分表・persist 呼出は皆この層経由
+│   │   │       │   ├── svc/                     # 業務層(端末座標 window0-*)。handlers 表・persist 呼出は皆この層経由(P3)
 │   │   │       │   │   ├── window0-business0/
 │   │   │       │   │   │   └── index.js
 │   │   │       │   │   └── window0-business1/
@@ -140,11 +123,7 @@ magdev/                                          # クライアント側 monorep
 │       ├── end2end/                             # Playwright(web のみ。native E2E は Maestro の担当)
 │       ├── src/
 │       │   ├── ioc/                             # 合成ルート(expo 全体 = 単一 Hermes ランタイム = 単一コンテナ、L6)
-│       │   │   ├── index.js                     # _layout.jsx マウント前に1回だけ装配 → 各登録器を順次呼出
-│       │   │   ├── app0-mcps/
-│       │   │   │   └── index.js                 # 制御スロット登録器(fast-app0 向け): app0McpsConn・app0McpsEmit / app0McpsRequest・app0McpsHandlers(svc 部分表の合成 — P3・code-style §2)
-│       │   │   ├── app1-mcps/
-│       │   │   │   └── index.js
+│       │   │   ├── index.js                     # _layout.jsx マウント前に1回だけ装配(横断登録に clientIdentity — code-style §6)→ 各登録器を順次呼出
 │       │   │   ├── expo-business0/
 │       │   │   │   └── index.js                 # 業務別登録器(端末座標 expo-* — code-style §4.3)
 │       │   │   └── expo-business1/
@@ -155,20 +134,16 @@ magdev/                                          # クライアント側 monorep
 │       │   ├── bridge/                          # プラットフォーム縫合層(src 直下に単一。expo に window 概念はない。葉の定義処のみで入口役なし — 受信は gateway。code-style §3.5)
 │       │   │   ├── bridge.native.js             # persister 等のプラットフォーム分岐ファクトリ(L7-L 契約同型)
 │       │   │   └── bridge.web.js                # .ios/.android は真に差異がある時のみ増設
-│       │   ├── gateway/                         # ダム層: P5 サーバ座標のフラットミラー(native / web とも socket.io-client 直結、P6)
-│       │   │   ├── app0-mcps/
-│       │   │   │   └── index.js                 # fast-app0 への制御チャネル件: conn 保持(app0McpsConn)・handlers 表引き・emit / request 葉
+│       │   ├── gateway/                         # ダム層: P5 サーバ座標のフラットミラー(native / web とも接続を直結保持 — socket / sse / MCP、P6)
 │       │   │   ├── app0-business0/
-│       │   │   │   └── index.js                 # 実際に消費するサーバ業務のみ設置(スパース)
+│       │   │   │   └── index.js                 # 実際に消費するサーバ業務のみ設置(スパース)。restful / graphql 呼出能力 + socket namespace + sse 購読 + 必要時 MCP tool 呼出(P5)
 │       │   │   ├── app0-business1/
-│       │   │   │   └── index.js
-│       │   │   ├── app1-mcps/
 │       │   │   │   └── index.js
 │       │   │   ├── app1-business0/
 │       │   │   │   └── index.js
 │       │   │   └── app1-business1/
 │       │   │       └── index.js
-│       │   ├── svc/                             # 業務層(端末座標 expo-*)。cmd 部分表の定義処(P3)
+│       │   ├── svc/                             # 業務層(端末座標 expo-*)。handlers 表の定義処(P3)
 │       │   │   ├── expo-business0/
 │       │   │   │   └── index.js
 │       │   │   └── expo-business1/
@@ -199,7 +174,7 @@ magdev/                                          # クライアント側 monorep
 │   │   ├── src/
 │   │   │   ├── index.js                         # 公開 API: 純関数と純ファクトリ。依存は消費側注入
 │   │   │   ├── svc.js                           # 能力ロジック(純)
-│   │   │   ├── mcps/                            # 制御指令の処理素材: cmd 処理の純関数・契約 typedef(消費側 app の handlers 部分表(svc)が採用 — P3。magmid 側 func-app の mcps/(tool 素モジュール)と対)
+│   │   │   ├── regStrict.js                     # 登録ヘルパ(code-style §4.1。両リポジトリ同一実装の複製。リポジトリ内で唯一この1枚 — L4 明示豁免)
 │   │   │   ├── constants/
 │   │   │   ├── helpers/
 │   │   │   ├── hooks/                           # React hooks 素材(環境非依存の純 hooks)
@@ -237,7 +212,9 @@ magdev/                                          # クライアント側 monorep
 | | @tanstack/react-router | 窓内ルーティング(file-based) |
 | | zustand | vanilla store(ファクトリ構築。読取は購読、書込は svc 経由) |
 | | awilix | IoC(ブラウザ条件 → browser ビルド。main は Node ビルド。実証 13.0.5) |
-| | socket.io-client | gateway の制御チャネルと業務 socket |
+| | socket.io-client | gateway の業務 socket |
+| | eventsource-client | gateway の sse 購読(fetch ベース・カスタムヘッダ・Last-Event-ID 自動再接続 — code-style §7 sse 項) |
+| | @modelcontextprotocol/sdk | MCP Client(client/index.js + client/streamableHttp.js のみ import — code-style §8。デスクトップは main 所有・web CSR はタブ直結 — P6。実証 1.29.0) |
 | | electron-store | main storage ダム層(deviceId の駐地) |
 | | dotenv | main 実行時(構築期にも同じ .env を読む) |
 | | tslog | 統一ログ(pino 不採用の既裁) |
@@ -258,7 +235,9 @@ magdev/                                          # クライアント側 monorep
 | | nativewind | v4 スタイル(Tailwind v3 系) |
 | | zustand | 同上 |
 | | awilix | IoC(Metro の `react-native` 条件 → browser ビルド、実証) |
-| | socket.io-client | gateway(native / web 共通) |
+| | socket.io-client | gateway の業務 socket(native / web 共通) |
+| | eventsource-client | gateway の sse 購読(native は expo/fetch を fetch オプションに注入 — code-style §8) |
+| | @modelcontextprotocol/sdk | MCP Client(native は expo/fetch 注入。Expo SDK 54+ 前提 — code-style §8。実証 1.29.0) |
 | | @react-native-async-storage/async-storage | persister の native 側(deviceId の駐地) |
 | | tslog / @magdev/func-* | 同上 |
 | devDependencies | babel-preset-expo / react-native-dotenv | コンパイルチェーンと '@env' |
@@ -281,6 +260,7 @@ magdev/                                          # クライアント側 monorep
 
 - elec の双構築: Forge(デスクトップ。window0/1 の双 entry)+ webpack.web(CSR → dist/web)。
 - expo の双構築: prebuild + run:ios / run:android(EAS は使わない)+ export:web(single SPA)。
+- expo native のストリーミング前提: Expo SDK 54+(WinterCG streams 内蔵)。eventsource-client と MCP SDK の transport には expo/fetch を注入する(code-style §8)。
 - 静的成果物のイメージ化: expo web と elec web CSR の構築成果物は colima docker(macOS)で container image に構築し、fast-app と同一パイプラインで双クラウドへ配備。
 - プラットフォームバリアントの解析: webpack は resolve サフィックスの優先順 / Metro は内蔵。Jest 側は code-style §10 を参照。
 - awilix の六端解析は実証済みの閉環: Node ビルド(fastify・elec main)/ browser ビルド(renderer・web CSR・expo native・expo web)。PROXY は全端一致。
